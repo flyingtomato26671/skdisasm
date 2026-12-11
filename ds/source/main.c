@@ -11,9 +11,9 @@
 //   0x0000-0x1FFF mapa FG 64x64 (map base 0)
 //   0x2000-0x3FFF mapa BG 64x64 (map base 4)
 //   0x4000-0xBFFF 1024 tiles 4bpp (tile base 1)
-#define FG_MAP_BASE 0
-#define BG_MAP_BASE 4
-#define TILE_BASE   1
+#define MAP_FG      0
+#define MAP_BG      4
+#define TILES_BASE  1
 
 static uint16_t s_mapFG[64 * 64];
 static uint16_t s_mapBG[64 * 64];
@@ -46,11 +46,11 @@ int main(void)
     // la VRAM solo acepta escrituras de 16/32 bits: copiar con DMA desde RAM (vaciando antes la cache)
     DC_FlushRange(s_level.tiles, s_level.tilesSize);
     DC_FlushRange(s_level.palette, sizeof(s_level.palette));
-    dmaCopy(s_level.tiles, BG_TILE_RAM(TILE_BASE), s_level.tilesSize);
+    dmaCopy(s_level.tiles, BG_TILE_RAM(TILES_BASE), s_level.tilesSize);
     dmaCopy(s_level.palette, BG_PALETTE, sizeof(s_level.palette));
     BG_PALETTE[0] = s_level.palette[2 * 16]; // color de fondo
-    REG_BG1CNT = BG_PRIORITY(1) | BG_COLOR_16 | BG_64x64 | BG_TILE_BASE(TILE_BASE) | BG_MAP_BASE(FG_MAP_BASE);
-    REG_BG2CNT = BG_PRIORITY(2) | BG_COLOR_16 | BG_64x64 | BG_TILE_BASE(TILE_BASE) | BG_MAP_BASE(BG_MAP_BASE);
+    REG_BG1CNT = BG_PRIORITY(1) | BG_COLOR_16 | BG_64x64 | BG_TILE_BASE(TILES_BASE) | BG_MAP_BASE(MAP_FG);
+    REG_BG2CNT = BG_PRIORITY(2) | BG_COLOR_16 | BG_64x64 | BG_TILE_BASE(TILES_BASE) | BG_MAP_BASE(MAP_BG);
     videoBgEnable(1);
     videoBgEnable(2);
 
@@ -90,8 +90,8 @@ int main(void)
         printf("\x1b[8;0HCruceta: mover  B: rapido");
 
         swiWaitForVBlank(); // lo que toca VRAM y registros va justo despues
-        dmaCopy(s_mapFG, BG_MAP_RAM(FG_MAP_BASE), sizeof(s_mapFG));
-        dmaCopy(s_mapBG, BG_MAP_RAM(BG_MAP_BASE), sizeof(s_mapBG));
+        dmaCopy(s_mapFG, BG_MAP_RAM(MAP_FG), sizeof(s_mapFG));
+        dmaCopy(s_mapBG, BG_MAP_RAM(MAP_BG), sizeof(s_mapBG));
         REG_BG1HOFS = camX & 511;
         REG_BG1VOFS = camY & 511;
         REG_BG2HOFS = bgX & 511;
