@@ -27,6 +27,7 @@ import os
 import struct
 
 import asmdata
+import compression
 
 CHARACTERS = {
     "sonic": dict(
@@ -39,6 +40,10 @@ CHARACTERS = {
     ),
 }
 
+# Objetos con arte fijo (sin DPLC): todo el arte esta en VRAM y los mapeos apuntan a tiles absolutos.
+# art_tile del original: la paleta y la prioridad de las piezas se suman en el juego, no aqui.
+CHARACTERS["ring"] = dict(art=["General/Sprites/Ring/Ring.nem"], maps=("General/Sprites/Ring/Map - Ring.asm", "Map_Ring_"))
+
 DS_PAD = {8: 8, 16: 16, 24: 32, 32: 32}
 # (ancho, alto) DS -> (forma, tamano)
 DS_SHAPES = {
@@ -50,26 +55,33 @@ DS_SHAPES = {
 
 def load(disasm, spec):
     rd = lambda rel: open(os.path.join(disasm, rel), "rb").read()
-    arts = [rd(a) for a in spec["art"]]
+    arts = [compression.nemesis(rd(a))[0] if a.endswith(".nem") else rd(a) for a in spec["art"]]
     mdata, mlab = asmdata.parse(os.path.join(disasm, spec["maps"][0]))
     mtab = asmdata.offset_table(mdata, mlab, spec["maps"][1])
-    ddata, dlab = asmdata.parse(os.path.join(disasm, spec["dplc"][0]))
-    dtab = asmdata.offset_table(ddata, dlab, spec["dplc"][1])
-    if len(dtab) != len(mtab):
-        raise ValueError("el mapeo tiene %d cuadros y el DPLC %d" % (len(mtab), len(dtab)))
-    adata, alab = asmdata.parse(os.path.join(disasm, spec["anim"][0]))
-    atab = asmdata.offset_table(adata, alab, spec["anim"][1])
+    dtab = ddata = None
+    if "dplc" in spec:
+        ddata, dlab = asmdata.parse(os.path.join(disasm, spec["dplc"][0]))
+        dtab = asmdata.offset_table(ddata, dlab, spec["dplc"][1])
+        if len(dtab) != len(mtab):
+            raise ValueError("el mapeo tiene %d cuadros y el DPLC %d" % (len(mtab), len(dtab)))
+    adata, atab = b"", []
+    if "anim" in spec:
+        adata, alab = asmdata.parse(os.path.join(disasm, spec["anim"][0]))
+        atab = asmdata.offset_table(adata, alab, spec["anim"][1])
     frames = []
     for f in range(len(mtab)):
         # tiles que el DPLC copia a VRAM para este cuadro, en orden
-        art = arts[1] if f >= spec["extra_from"] else arts[0]
-        p = dtab[f]
-        n = struct.unpack_from(">H", ddata, p)[0]
         vram = bytearray()
-        for i in range(n):
-            e = struct.unpack_from(">H", ddata, p + 2 + i * 2)[0]
-            cnt, first = (e >> 12) + 1, e & 0xFFF
-            vram += art[first * 32:(first + cnt) * 32]
+        if dtab is None:
+            vram += arts[0]
+        else:
+            art = arts[1] if f >= spec["extra_from"] else arts[0]
+            p = dtab[f]
+            n = struct.unpack_from(">H", ddata, p)[0]
+            for i in range(n):
+                e = struct.unpack_from(">H", ddata, p + 2 + i * 2)[0]
+                cnt, first = (e >> 12) + 1, e & 0xFFF
+                vram += art[first * 32:(first + cnt) * 32]
         # piezas del mapeo: y (s8), tamano, patron (u16), x (s16)
         p = mtab[f]
         n = struct.unpack_from(">H", mdata, p)[0]
@@ -87,7 +99,7 @@ def load(disasm, spec):
         nxt = [s for s in starts if s > a]
         end = nxt[0] if nxt else len(adata)
         anims.append(adata[a:end])
-    pal = rd(spec["palette"][0])[:spec["palette"][1]]
+    pal = rd(spec["palette"][0])[:spec["palette"][1]] if "palette" in spec else bytes(32)
     return frames, anims, pal
 
 
@@ -197,13 +209,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--disasm", default=os.path.join(here, "..", ".."))
     ap.add_argument("--out", default=os.path.join(here, "..", "nitrofs", "sprites"))
-    ap.add_argument("--character", default="sonic", choices=sorted(CHARACTERS))
-    ap.add_argument("--png", help="ademas, dibujar todos los cuadros a esta hoja")
+    ap.add_argument("--character", help="solo este (por defecto: todos)", choices=sorted(CHARACTERS))
+    ap.add_argument("--png", help="ademas, dibujar todos los cuadros a esta hoja (con --character)")
     a = ap.parse_args()
-    frames, anims, pal = load(a.disasm, CHARACTERS[a.character])
-    export(frames, anims, a.out, a.character)
-    if a.png:
-        render_sheet(frames, pal, a.png)
+    for name in [a.character] if a.character else sorted(CHARACTERS):
+        frames, anims, pal = load(a.disasm, CHARACTERS[name])
+        export(frames, anims, a.out, name)
+        if a.png:
+            render_sheet(frames, pal, a.png)
 
 
 if __name__ == "__main__":

@@ -97,6 +97,39 @@ bool levelLoad(Level *lv, const char *dir, const char *name, char *err, size_t e
     memcpy(lv->colPrimary, col, sizeof(lv->colPrimary));
     memcpy(lv->colSecondary, col + sizeof(lv->colPrimary), sizeof(lv->colSecondary));
     free(col);
+
+    uint16_t *rng = readFile(dir, name, "rng", &n, err, errSize);
+    if (!rng)
+        goto fail;
+    lv->numRings = rng[0];
+    if (n != 2 + (size_t)lv->numRings * 4) {
+        snprintf(err, errSize, "%s.rng: tamano %u", name, (unsigned)n);
+        free(rng);
+        goto fail;
+    }
+    lv->rings = malloc(lv->numRings * sizeof(*lv->rings) + 1);
+    memcpy(lv->rings, rng + 1, (size_t)lv->numRings * 4);
+    free(rng);
+    uint8_t *obj = readFile(dir, name, "obj", &n, err, errSize);
+    if (!obj)
+        goto fail;
+    uint16_t no;
+    memcpy(&no, obj, 2);
+    if (n != 2 + (size_t)no * 6) {
+        snprintf(err, errSize, "%s.obj: tamano %u", name, (unsigned)n);
+        free(obj);
+        goto fail;
+    }
+    lv->numObjs = no;
+    lv->objs = malloc(no * sizeof(LevelObj) + 1);
+    for (int i = 0; i < no; i++) {
+        const uint8_t *p = obj + 2 + i * 6;
+        lv->objs[i].x = (uint16_t)(p[0] | (p[1] << 8));
+        lv->objs[i].y = (uint16_t)(p[2] | (p[3] << 8));
+        lv->objs[i].id = p[4];
+        lv->objs[i].sub = p[5];
+    }
+    free(obj);
     return true;
 
 fail:
@@ -111,6 +144,8 @@ void levelFree(Level *lv)
     free(lv->chunks);
     free(lv->blocks);
     free(lv->tiles);
+    free(lv->rings);
+    free(lv->objs);
     memset(lv, 0, sizeof(*lv));
 }
 
@@ -153,5 +188,17 @@ void levelDrawWindow(const Level *lv, int layer, uint16_t *map64, int camX, int 
             int idx = ((mx >> 5) + (my >> 5) * 2) * 1024 + (my & 31) * 32 + (mx & 31);
             map64[idx] = levelTile(lv, layer, tx, ty);
         }
+    }
+}
+
+void levelDrawRow(const Level *lv, int layer, uint16_t *map64, int ty, int tx0, int tx1)
+{
+    if (tx1 - tx0 > 63)
+        tx1 = tx0 + 63;
+    int my = ty & 63;
+    for (int tx = tx0; tx <= tx1; tx++) {
+        int mx = tx & 63;
+        int idx = ((mx >> 5) + (my >> 5) * 2) * 1024 + (my & 31) * 32 + (mx & 31);
+        map64[idx] = levelTile(lv, layer, tx, ty);
     }
 }

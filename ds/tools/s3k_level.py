@@ -39,6 +39,8 @@ LEVELS = {
         layout="Levels/AIZ/Layout/1.bin",
         collision="Levels/AIZ/Collision/1.bin",
         start="Levels/AIZ/Start Location/Sonic/1.bin",
+        rings="Levels/AIZ/Ring Pos/1.bin",
+        objects="Levels/AIZ/Object Pos/1.bin",
         # LevelSizes: xstart, xend, ystart, yend de la camara (resoluciones de Mega Drive)
         camera=(0x1308, 0x6000, 0, 0x390),
         palettes=[("General/Sprites/Sonic/Palettes/SonicAndTails.bin", 0x20), ("Levels/AIZ/Palettes/Main.bin", 0x60)],
@@ -51,6 +53,8 @@ LEVELS = {
         layout="Levels/AIZ/Layout/1.bin",
         collision="Levels/AIZ/Collision/1.bin",
         start="Levels/AIZ/Start Location/Sonic/Intro.bin",
+        rings="Levels/AIZ/Ring Pos/1.bin",
+        objects="Levels/AIZ/Object Pos/1.bin",
         camera=(0, 0x6000, 0, 0x390),
         palettes=[("General/Sprites/Sonic/Palettes/SonicAndTails.bin", 0x20), ("Levels/AIZ/Palettes/Intro.bin", 0x60)],
     ),
@@ -95,7 +99,17 @@ def load_level(disasm, spec):
     # (SolidIndexes usa Solid_AIZ1+1). Primaria en +0, secundaria en +$600; un indice por bloque de 16x16.
     col = read(disasm, spec["collision"])
     primary, secondary = col[1:0x600:2], col[0x601:0xC00:2]
-    return dict(start=start, camera=spec["camera"], primary=primary, secondary=secondary, tiles=bytes(tiles), blocks=bytes(blocks), chunks=chunks, pal=pal,
+    # anillos: pares x, y ordenados por x (el primero, 0,0, es un centinela); objetos: x, y, id, subtipo hasta $FFFF
+    rd = read(disasm, spec["rings"])
+    rings = [struct.unpack_from(">2H", rd, i) for i in range(4, len(rd) - 3, 4) if struct.unpack_from(">H", rd, i)[0] != 0xFFFF]
+    od = read(disasm, spec["objects"])
+    objects = []
+    for i in range(0, len(od) - 5, 6):
+        x, y, oid, sub = struct.unpack_from(">HHBB", od, i)
+        if x == 0xFFFF:
+            break
+        objects.append((x, y, oid, sub))
+    return dict(rings=rings, objects=objects, start=start, camera=spec["camera"], primary=primary, secondary=secondary, tiles=bytes(tiles), blocks=bytes(blocks), chunks=chunks, pal=pal,
                 fg=rows(0, fgw, fgh), bg=rows(1, bgw, bgh), fgw=fgw, fgh=fgh, bgw=bgw, bgh=bgh)
 
 
@@ -155,6 +169,8 @@ def export_ds(lv, out_dir, name):
     chk = struct.unpack(">%dH" % (len(lv["chunks"]) // 2), lv["chunks"])
     w(".chk", struct.pack("<%dH" % len(chk), *chk))
     w(".sta", struct.pack("<6H", *lv["start"], *lv["camera"]))
+    w(".rng", struct.pack("<H", len(lv["rings"])) + b"".join(struct.pack("<2H", *r) for r in lv["rings"]))
+    w(".obj", struct.pack("<H", len(lv["objects"])) + b"".join(struct.pack("<2H2B", *o) for o in lv["objects"]))
     w(".col", lv["primary"] + lv["secondary"])
     w(".lay", struct.pack("<4H", lv["fgw"], lv["fgh"], lv["bgw"], lv["bgh"]) + b"".join(lv["fg"]) + b"".join(lv["bg"]))
     print("%s: %d tiles en DS (%d movidos desde $400+), %d bloques, %d chunks, FG %dx%d, BG %dx%d chunks" % (

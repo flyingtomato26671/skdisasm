@@ -64,6 +64,7 @@ void spriteFree(SpriteSet *s)
 {
     free(s->data);
     free(s->anims);
+    free(s->frameBase);
     memset(s, 0, sizeof(*s));
 }
 
@@ -186,4 +187,17 @@ void animStep(Animator *a, const SpriteSet *s)
             return; // $FC y demas comandos: se quedan en el cuadro actual por ahora
         }
     }
+}
+
+uint16_t spriteLayoutResident(SpriteSet *s, uint16_t baseTile)
+{
+    free(s->frameBase);
+    s->frameBase = calloc(s->numFrames + 1u, sizeof(uint16_t));
+    for (int f = 0; f < s->numFrames; f++) {
+        int nt = 0;
+        spriteFrameTiles(s, f, &nt);
+        s->frameBase[f] = baseTile;
+        baseTile = (uint16_t)(baseTile + nt);
+    }
+    return baseTile;
 }

@@ -11,6 +11,11 @@
 enum { LAYER_FG = 0, LAYER_BG = 1 };
 
 typedef struct {
+    uint16_t x, y;   // posicion; en y los bits altos son banderas (volteo, etc.) segun el objeto
+    uint8_t id, sub; // id (indice en la tabla de objetos de S3K) y subtipo
+} LevelObj;
+
+typedef struct {
     uint16_t w[2], h[2];     // ancho y alto de cada capa en chunks de 128x128
     uint8_t *layout[2];      // id de chunk por posicion, w*h bytes
     uint16_t *chunks;        // 64 entradas por chunk: bits 0-9 bloque, 10 flip H, 11 flip V
@@ -22,6 +27,10 @@ typedef struct {
     uint16_t palette[64];    // BGR555
     uint16_t startX, startY; // posicion inicial de Sonic
     uint16_t camMinX, camMaxX, camMinY, camMaxY; // LevelSizes (en la Mega Drive)
+    uint16_t numRings;
+    uint16_t (*rings)[2];    // x, y de cada anillo, ordenados por x
+    uint16_t numObjs;
+    LevelObj *objs;          // objetos en el orden del archivo (ordenados por x)
     uint8_t colPrimary[768], colSecondary[768];  // indice de colision de cada bloque (Primary/Secondary_collision_addr)
 } Level;
 
@@ -37,5 +46,9 @@ uint16_t levelTile(const Level *lv, int layer, int tx, int ty);
 // con la camara en (camX, camY), mas un margen de un tile. El mapa se usa como buffer circular: el scroll del
 // hardware es camX & 511, camY & 511.
 void levelDrawWindow(const Level *lv, int layer, uint16_t *map64, int camX, int camY);
+
+// Igual que levelDrawWindow pero para una sola fila de tiles (ty) y las columnas tx0..tx1 (maximo 64).
+// Sirve para el fondo con deformacion: cada franja del fondo tiene su propio scroll horizontal.
+void levelDrawRow(const Level *lv, int layer, uint16_t *map64, int ty, int tx0, int tx1);
 
 #endif

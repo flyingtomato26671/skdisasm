@@ -1,13 +1,14 @@
 // Prueba en PC de la fisica: entradas guiadas, imprime el estado cada N cuadros.
-//   cc -O2 -Isource -o test_player tools/test_player.c source/player.c source/collision.c source/level.c source/sprite.c
+//   cc -O2 -Isource -o test_player tools/test_player.c source/player.c source/collision.c source/level.c source/sprite.c source/world.c
 //   ./test_player nitrofs
 #include <stdio.h>
 #include "collision.h"
 #include "level.h"
 #include "player.h"
 #include "sprite.h"
+#include "world.h"
 
-static Level lv; static SpriteSet spr; static Game g;
+static World world; static Level lv; static SpriteSet spr; static Game g;
 static void show(const char *what, int f)
 {
     const Player *p = &g.sonic;
@@ -20,6 +21,7 @@ static void run(const char *what, int n, uint8_t in, int every)
     static int f = 0;
     for (int i = 0; i < n; i++, f++) {
         gameStep(&g, &spr, in);
+        worldStep(&world, &g);
         if (i % every == 0 || i == n - 1) show(what, f);
     }
 }
@@ -33,6 +35,7 @@ int main(int argc, char **argv)
     snprintf(path, sizeof path, "%s/sprites", argv[1]);
     if (!spriteLoad(&spr, path, "sonic", err, sizeof err)) { puts(err); return 1; }
     gameInit(&g, &lv);
+    worldInit(&world, &lv);
     show("init", 0);
     run("idle", 60, 0, 10);
     run("derecha", 180, BTN_RIGHT, 20);
@@ -42,5 +45,6 @@ int main(int argc, char **argv)
     run("agachado", 20, BTN_DOWN, 10);
     run("spindash", 40, BTN_DOWN | BTN_A, 10);
     run("suelta", 120, 0, 10);
+    printf("anillos: %d de %d, objetos: %d\n", world.ringCount, lv.numRings, lv.numObjs);
     return 0;
 }

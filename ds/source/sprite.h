@@ -22,6 +22,7 @@ typedef struct {
     uint8_t *anims;     // archivo .ani completo
     size_t animsSize;
     uint16_t numAnims;
+    uint16_t *frameBase; // solo para sets residentes: tile de VRAM donde empiezan los tiles de cada cuadro
 } SpriteSet;
 
 // Un sprite de hardware listo para escribir en OAM.
@@ -41,6 +42,10 @@ typedef struct {
 
 bool spriteLoad(SpriteSet *s, const char *dir, const char *name, char *err, size_t errSize);
 void spriteFree(SpriteSet *s);
+
+// Para objetos con arte fijo: reparte los tiles de todos los cuadros uno tras otro desde baseTile (se copian a
+// VRAM una sola vez). Despues, spriteBuild(..., s->frameBase[f], ...). Devuelve el siguiente tile libre.
+uint16_t spriteLayoutResident(SpriteSet *s, uint16_t baseTile);
 
 // Tiles del cuadro (para copiar a VRAM cuando cambia, como hace el DPLC). Devuelve NULL si el cuadro no existe.
 const uint8_t *spriteFrameTiles(const SpriteSet *s, int frame, int *numTiles);

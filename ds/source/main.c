@@ -7,9 +7,11 @@
 #include <string.h>
 
 #include "collision.h"
+#include "deform.h"
 #include "level.h"
 #include "player.h"
 #include "sprite.h"
+#include "world.h"
 
 // Distribucion del banco A (fondos de la pantalla principal, 128 KB):
 //   0x0000-0x1FFF mapa FG 64x64 (map base 0)
@@ -27,6 +29,18 @@ static uint16_t s_mapFG[64 * 64];
 static uint16_t s_mapBG[64 * 64];
 static Level s_level;
 static SpriteSet s_sonic;
+static Deform s_deform;
+static SpriteSet s_sets[SET_COUNT]; // sprites de objetos con arte fijo (todo residente en VRAM)
+static const char *const kSetNames[SET_COUNT] = {"ring"};
+#define OBJ_TILES 64 // primer tile de VRAM para objetos (0..63 son de Sonic)
+static volatile uint16_t s_hofs[DEFORM_LINES]; // scroll X del fondo por linea, lo lee la interrupcion de HBlank
+
+// Antes de dibujar la linea v+1 se pone su scroll; en las lineas de VBlank queda listo el de la linea 0
+static void hblankHandler(void)
+{
+    int next = REG_VCOUNT + 1;
+    REG_BG2HOFS = s_hofs[(next >= DEFORM_LINES) ? 0 : next];
+}
 
 static void fatal(const char *msg)
 {
@@ -62,6 +76,9 @@ int main(void)
         fatal(err);
     if (!spriteLoad(&s_sonic, "nitro:/sprites", "sonic", err, sizeof(err)))
         fatal(err);
+    for (int i = 0; i < SET_COUNT; i++)
+        if (!spriteLoad(&s_sets[i], "nitro:/sprites", kSetNames[i], err, sizeof(err)))
+            fatal(err);
     if (!tablesLoad("nitro:/common", err, sizeof(err)))
         fatal(err);
 
@@ -75,7 +92,7 @@ int main(void)
     dmaCopy(s_level.tiles, BG_TILE_RAM(TILES_BASE), s_level.tilesSize);
     dmaCopy(s_level.palette, BG_PALETTE, sizeof(s_level.palette));
     BG_PALETTE[0] = s_level.palette[2 * 16]; // color de fondo
-    dmaCopy(s_level.palette, SPRITE_PALETTE, 16 * 2); // linea 0 = Sonic/Tails
+    dmaCopy(s_level.palette, SPRITE_PALETTE, 64 * 2); // linea 0 = Sonic/Tails, 1-3 = nivel (anillos, objetos)
     REG_BG1CNT = BG_PRIORITY(1) | BG_COLOR_16 | BG_64x64 | BG_TILE_BASE(TILES_BASE) | BG_MAP_BASE(MAP_FG);
     REG_BG2CNT = BG_PRIORITY(2) | BG_COLOR_16 | BG_64x64 | BG_TILE_BASE(TILES_BASE) | BG_MAP_BASE(MAP_BG);
     videoBgEnable(1);
@@ -85,8 +102,28 @@ int main(void)
     for (int i = 0; i < MAX_HW_SPRITES; i++)
         oamMain.oamMemory[i].attribute[0] = 1 << 9;
 
+    {
+        // los objetos de arte fijo se copian a VRAM una sola vez (VRAM = solo escrituras de 16/32 bits: DMA)
+        uint16_t next = OBJ_TILES;
+        for (int i = 0; i < SET_COUNT; i++) {
+            uint16_t base = next;
+            next = spriteLayoutResident(&s_sets[i], base);
+            for (int f = 0; f < s_sets[i].numFrames; f++) {
+                int nt;
+                const uint8_t *tiles = spriteFrameTiles(&s_sets[i], f, &nt);
+                if (tiles && nt) {
+                    DC_FlushRange(tiles, (uint32_t)nt * 32);
+                    dmaCopy(tiles, SPRITE_GFX + s_sets[i].frameBase[f] * 16, (uint32_t)nt * 32);
+                }
+            }
+        }
+    }
+    irqSet(IRQ_HBLANK, hblankHandler);
+    irqEnable(IRQ_HBLANK);
     Game game;
     gameInit(&game, &s_level);
+    static World world;
+    worldInit(&world, &s_level);
     int shownFrame = -1, oamCount = 0;
     bool debugCam = false;
     int camX = 0, camY = 0;
@@ -115,7 +152,7 @@ int main(void)
             camX = game.cam.x; camY = game.cam.y;
         }
         if (down & KEY_X)
-            gameInit(&game, &s_level); // reiniciar al punto de inicio
+            gameInit(&game, &s_level), worldInit(&world, &s_level); // reiniciar al punto de inicio
 
         int frame, n;
         if (debugCam) {
@@ -131,18 +168,47 @@ int main(void)
             if (camY > game.cam.maxY) camY = game.cam.maxY;
         } else {
             gameStep(&game, &s_sonic, md);
+            worldStep(&world, &game);
             camX = game.cam.x; camY = game.cam.y;
         }
         frame = game.sonic.mappingFrame;
         bool mirror = game.sonic.renderFlags & 1, vflip = (game.sonic.renderFlags & 2) != 0;
         n = spriteBuild(&s_sonic, frame, playerX(&game.sonic) - camX, playerY(&game.sonic) - camY, mirror, vflip,
                         SONIC_TILE, hw, MAX_HW_SPRITES);
+        // objetos: se dibujan despues de Sonic (indice de OAM mayor = mas atras)
+        DrawCmd cmds[64];
+        int nc = worldDraw(&world, camX, camY, cmds, 64);
+        for (int i = 0; i < nc; i++) {
+            const DrawCmd *c = &cmds[i];
+            const SpriteSet *set = &s_sets[c->set];
+            int added = spriteBuild(set, c->frame, c->x - camX, c->y - camY, c->hflip, c->vflip,
+                                    set->frameBase[c->frame], hw + n, MAX_HW_SPRITES - n);
+            for (int k = 0; k < added; k++)
+                hw[n + k].palette = (uint8_t)((hw[n + k].palette + c->pal) & 3);
+            n += added;
+        }
         writeOam(hw, n, &oamCount);
 
-        // parallax simple mientras no se porta la rutina de deformacion del fondo de AIZ
-        int bgX = camX / 2, bgY = 128 + camY / 16;
+        // fondo: scroll horizontal distinto por franja (AIZ1_Deform), se aplica por linea en la interrupcion de HBlank
+        int32_t lineX[DEFORM_LINES];
+        int bgY = deformAIZ1(&s_deform, camX - DEFORM_MD_X, camY - DEFORM_MD_Y, lineX) + DEFORM_MD_Y;
         levelDrawWindow(&s_level, LAYER_FG, s_mapFG, camX, camY);
-        levelDrawWindow(&s_level, LAYER_BG, s_mapBG, bgX, bgY);
+        for (int ty = bgY >> 3; ty <= (bgY + DEFORM_LINES - 1) >> 3; ty++) {
+            int lo = 1 << 30, hi = -(1 << 30);
+            for (int y = ty * 8; y < ty * 8 + 8; y++) {
+                int line = y - bgY;
+                if (line < 0 || line >= DEFORM_LINES)
+                    continue;
+                if (lineX[line] < lo) lo = lineX[line];
+                if (lineX[line] > hi) hi = lineX[line];
+            }
+            if (lo <= hi)
+                levelDrawRow(&s_level, LAYER_BG, s_mapBG, ty, ((lo + DEFORM_MD_X) >> 3) - 1,
+                             ((hi + DEFORM_MD_X + 255) >> 3) + 1);
+        }
+        uint16_t hofsNew[DEFORM_LINES];
+        for (int i = 0; i < DEFORM_LINES; i++)
+            hofsNew[i] = (uint16_t)((lineX[i] + DEFORM_MD_X) & 511);
         DC_FlushRange(s_mapFG, sizeof(s_mapFG)); // el DMA lee la RAM, no la cache
         DC_FlushRange(s_mapBG, sizeof(s_mapBG));
         DC_FlushRange(oamMain.oamMemory, MAX_HW_SPRITES * sizeof(SpriteEntry));
@@ -155,7 +221,7 @@ int main(void)
         printf("\x1b[4;0Hvel x %6d y %6d  ", p->xVel, p->yVel);
         printf("\x1b[5;0Hsuelo %6d ang %02X st %02X  ", p->groundVel, p->angle, p->status);
         printf("\x1b[6;0Hanim %02X cuadro %02X  %s  ", p->anim, frame, debugCam ? "CAMARA LIBRE" : "            ");
-        printf("\x1b[7;0Hticks %lu max %lu     ", (unsigned long)tk, (unsigned long)tkMax);
+        printf("\x1b[7;0Hticks %lu max %lu  anillos %3d  ", (unsigned long)tk, (unsigned long)tkMax, world.ringCount);
         printf("\x1b[9;0HCruceta: mover  A: saltar\n");
         printf("abajo+A: spindash  B: tambien salta\n");
         printf("X: reiniciar  SELECT: camara libre\n");
@@ -174,7 +240,8 @@ int main(void)
         dmaCopy(s_mapBG, BG_MAP_RAM(MAP_BG), sizeof(s_mapBG));
         REG_BG1HOFS = camX & 511;
         REG_BG1VOFS = camY & 511;
-        REG_BG2HOFS = bgX & 511;
+        memcpy((void *)s_hofs, hofsNew, sizeof(hofsNew));
+        REG_BG2HOFS = hofsNew[0];
         REG_BG2VOFS = bgY & 511;
     }
     return 0;
