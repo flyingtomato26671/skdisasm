@@ -24,3 +24,10 @@ Sound/PCM/generated/hashes.lua
 # ROMs originales: no se suben al repositorio
 Split/*.bin
 *.smd
+
+# Port de DS: datos generados desde la ROM del usuario y archivos de compilacion
+ds/nitrofs/
+ds/build/
+ds/*.nds
+ds/*.elf
+ds/tools/__pycache__/
