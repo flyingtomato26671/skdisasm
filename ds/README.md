@@ -9,7 +9,7 @@ Se basa en `../nds-template` (lecciones del port de RSDKv4 a DS).
 |---|---|
 | 1. ROM de DS que arranca | Listo: compila con BlocksDS (MSYS2 + Wonderful) |
 | 2. Renderizar un nivel | Listo: visor de AIZ1 probado en DS (FG y BG, scroll por cruceta, parallax provisional) |
-| 3. Sprites de Sonic | Sonic en el visor: 251 cuadros y 36 animaciones, copia de tiles por cuadro como el DPLC |
+| 3. Sprites de Sonic | Listo, probado en DS: 251 cuadros y 36 animaciones, copia de tiles por cuadro como el DPLC |
 | 4. Lógica del jugador | pendiente |
 | 5. HUD, objetos, menús, sonido | pendiente |
 
