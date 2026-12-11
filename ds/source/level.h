@@ -1,0 +1,39 @@
+// Datos de un nivel de S3K convertidos por tools/s3k_level.py, y la logica para pasar del layout de chunks
+// a entradas de mapa de tiles de la DS. Este archivo no depende de libnds, asi que se puede probar en la PC
+// (ver tools/test_level.c).
+#ifndef LEVEL_H
+#define LEVEL_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+enum { LAYER_FG = 0, LAYER_BG = 1 };
+
+typedef struct {
+    uint16_t w[2], h[2];     // ancho y alto de cada capa en chunks de 128x128
+    uint8_t *layout[2];      // id de chunk por posicion, w*h bytes
+    uint16_t *chunks;        // 64 entradas por chunk: bits 0-9 bloque, 10 flip H, 11 flip V
+    size_t numChunks;
+    uint16_t *blocks;        // 4 entradas de mapa DS por bloque 16x16 (TL TR BL BR), bit 15 = prioridad MD
+    size_t numBlocks;
+    uint8_t *tiles;          // tiles 4bpp en formato DS
+    size_t tilesSize;
+    uint16_t palette[64];    // BGR555
+    uint16_t startX, startY; // posicion inicial de Sonic
+} Level;
+
+// Carga <dir>/<name>.{lay,chk,blk,til,pal,sta}. Devuelve false y escribe la causa en err si algo falla.
+bool levelLoad(Level *lv, const char *dir, const char *name, char *err, size_t errSize);
+void levelFree(Level *lv);
+
+// Entrada de mapa DS (sin el bit de prioridad) para el tile 8x8 (tx, ty) de una capa.
+// Fuera del nivel: la capa FG devuelve 0 (vacio); la capa BG se repite en horizontal.
+uint16_t levelTile(const Level *lv, int layer, int tx, int ty);
+
+// Escribe en map64 (mapa de 64x64 tiles con el orden de 4 bloques de 32x32 que usa la DS) los tiles que se ven
+// con la camara en (camX, camY), mas un margen de un tile. El mapa se usa como buffer circular: el scroll del
+// hardware es camX & 511, camY & 511.
+void levelDrawWindow(const Level *lv, int layer, uint16_t *map64, int camX, int camY);
+
+#endif
