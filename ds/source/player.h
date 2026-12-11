@@ -65,6 +65,7 @@ typedef struct {
     int16_t mdMinX, mdMaxX, mdMinY, mdMaxY;  // limites originales (Mega Drive), los usa Player_LevelBound
     uint16_t distanceFromTop;    // Distance_from_top ($60), cambia al mirar arriba/abajo
     uint16_t hScrollFrameOffset; // H_scroll_frame_offset: retraso de la camara despues del spindash
+    uint8_t resizeRoutine;       // Dynamic_resize_routine (AIZ1_Resize)
     uint8_t posTableIndex;       // Pos_table_index
     struct { int16_t x, y; } posTable[64];
 } Camera;

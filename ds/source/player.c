@@ -1343,6 +1343,57 @@ static void respawn(void)
     s_g->died = false;
 }
 
+// AIZ1_Resize + Resize_MaxYFromX: los limites de la camara cambian segun avanzas por el nivel. Todas las entradas de
+// word_1C60A traen el bit 15, asi que el limite inferior se aplica de inmediato.
+static void aiz1Resize(Camera *c)
+{
+    static const uint16_t kMaxY[6][2] = {{0x8390, 0x1650}, {0x83B0, 0x1B00}, {0x8430, 0x2000},
+                                         {0x84C0, 0x2B00}, {0x83B0, 0x2D80}, {0x82E0, 0xFFFF}};
+    uint16_t camX = (uint16_t)(c->x - CAM_X_OFFSET); // Camera_X_pos de la Mega Drive
+    if (c->resizeRoutine >= 4) {
+        int i = 0;
+        while (camX > kMaxY[i][1])
+            i++;
+        c->mdMaxY = (int16_t)(kMaxY[i][0] & 0x7FFF);
+    }
+    switch (c->resizeRoutine) {
+    case 0:
+        if (camX >= 0x1000) {
+            c->mdMinX = (int16_t)camX;
+            if (camX >= 0x1308)
+                c->resizeRoutine = 2;
+        }
+        break;
+    case 2:
+        c->mdMinX = 0x1308;
+        if (camX >= 0x1400)
+            c->resizeRoutine = 4;
+        break;
+    case 4:
+        c->mdMinY = 0;
+        if (camX >= 0x2C00)
+            c->mdMinY = 0x2E0;
+        if (camX >= 0x2D80) {
+            c->mdMinX = 0x2D80;
+            c->resizeRoutine = 6;
+        }
+        break;
+    case 6:
+        c->mdMinX = (int16_t)camX;
+        if (camX >= 0x2E00)
+            c->resizeRoutine = 8;
+        break;
+    default:
+        c->mdMinX = (int16_t)camX;
+        break;
+    }
+    // limites de la pantalla de la DS (mismo borde izquierdo y mismo borde inferior que la Mega Drive)
+    c->minX = (int16_t)(c->mdMinX + CAM_X_OFFSET);
+    c->maxX = (int16_t)(c->mdMaxX + (MD_W - DS_W));
+    c->minY = (int16_t)(c->mdMinY + CAM_Y_OFFSET);
+    c->maxY = (int16_t)(c->mdMaxY + (MD_H - DS_H));
+}
+
 void gameInit(Game *g, const Level *lv)
 {
     memset(g, 0, sizeof(*g));
@@ -1355,9 +1406,9 @@ void gameInit(Game *g, const Level *lv)
     c->mdMaxX = (int16_t)(lv->camMaxX < levelW - MD_W ? lv->camMaxX : levelW - MD_W);
     c->mdMinY = (int16_t)lv->camMinY;
     c->mdMaxY = (int16_t)lv->camMaxY;
-    c->minX = c->mdMinX;
+    c->minX = (int16_t)(c->mdMinX + CAM_X_OFFSET);
     c->maxX = (int16_t)(c->mdMaxX + (MD_W - DS_W));
-    c->minY = c->mdMinY;
+    c->minY = (int16_t)(c->mdMinY + CAM_Y_OFFSET);
     c->maxY = (int16_t)(c->mdMaxY + (MD_H - DS_H));
     c->distanceFromTop = 0x60;
     c->x = (int16_t)(lv->startX - (0xA0 - CAM_X_OFFSET));
@@ -1402,7 +1453,8 @@ void gameStep(Game *g, const SpriteSet *spr, uint8_t held)
         return;
     }
 
-    // DeformBgLayer
+    // Do_ResizeEvents y DeformBgLayer
+    aiz1Resize(&g->cam);
     MoveCameraX();
     MoveCameraY();
 }

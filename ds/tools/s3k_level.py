@@ -109,8 +109,17 @@ def load_level(disasm, spec):
         if x == 0xFFFF:
             break
         objects.append((x, y, oid, sub))
+    # El fondo del original no se repite por si solo: cada fila del layout solo trae su parte unica (el cielo son 4
+    # chunks, la selva 30) y el resto es relleno. Se repite cada fila con su propio periodo hasta un ancho comun.
+    BG_WIDE = 120  # multiplo de 4 y de 30
+    bgrows = []
+    for r in rows(1, bgw, bgh):
+        last = max([i for i in range(min(32, len(r))) if r[i]] + [-1])
+        p = last + 1
+        bgrows.append(bytes(r[i % p] for i in range(BG_WIDE)) if p else bytes(BG_WIDE))
+    bgw = BG_WIDE
     return dict(rings=rings, objects=objects, start=start, camera=spec["camera"], primary=primary, secondary=secondary, tiles=bytes(tiles), blocks=bytes(blocks), chunks=chunks, pal=pal,
-                fg=rows(0, fgw, fgh), bg=rows(1, bgw, bgh), fgw=fgw, fgh=fgh, bgw=bgw, bgh=bgh)
+                fg=rows(0, fgw, fgh), bg=bgrows, fgw=fgw, fgh=fgh, bgw=bgw, bgh=bgh)
 
 
 def md_color_to_rgb(c):
