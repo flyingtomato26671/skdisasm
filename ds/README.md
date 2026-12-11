@@ -7,8 +7,8 @@ Se basa en `../nds-template` (lecciones del port de RSDKv4 a DS).
 
 | Paso | Estado |
 |---|---|
-| 1. ROM de DS que arranca | `Makefile` del template, falta confirmar la compilación |
-| 2. Renderizar un nivel | Visor de AIZ1: FG y BG con scroll por cruceta (parallax provisional) |
+| 1. ROM de DS que arranca | Listo: compila con BlocksDS (MSYS2 + Wonderful) |
+| 2. Renderizar un nivel | Listo: visor de AIZ1 probado en DS (FG y BG, scroll por cruceta, parallax provisional) |
 | 3. Sprites de Sonic | pendiente |
 | 4. Lógica del jugador | pendiente |
 | 5. HUD, objetos, menús, sonido | pendiente |
