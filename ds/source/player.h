@@ -1,0 +1,86 @@
+// Sonic: traduccion de Sonic_Control (sonic3k.asm) y de la camara (MoveCameraX / MoveCameraY).
+// No depende de libnds; se prueba en PC con tools/test_player.c.
+#ifndef PLAYER_H
+#define PLAYER_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "level.h"
+#include "sprite.h"
+
+// Bits de status (sonic3k.constants.asm)
+enum {
+    STATUS_FACING = 1 << 0,    // mirando a la izquierda
+    STATUS_INAIR = 1 << 1,
+    STATUS_ROLL = 1 << 2,
+    STATUS_ONOBJ = 1 << 3,
+    STATUS_ROLLJUMP = 1 << 4,
+    STATUS_PUSH = 1 << 5,
+    STATUS_UNDERWATER = 1 << 6,
+};
+
+// Botones en el orden de la Mega Drive (Ctrl_1): arriba, abajo, izquierda, derecha, B, C, A, Start
+enum {
+    BTN_UP = 1 << 0,
+    BTN_DOWN = 1 << 1,
+    BTN_LEFT = 1 << 2,
+    BTN_RIGHT = 1 << 3,
+    BTN_B = 1 << 4,
+    BTN_C = 1 << 5,
+    BTN_A = 1 << 6,
+    BTN_START = 1 << 7,
+    BTN_ABC = BTN_A | BTN_B | BTN_C,
+};
+
+typedef struct {
+    int32_t xPos, yPos;          // x_pos, y_pos: 16.16
+    int16_t xVel, yVel;          // x_vel, y_vel: 8.8
+    int16_t groundVel;           // ground_vel
+    uint8_t angle;               // angle
+    uint8_t status;              // status
+    uint8_t yRadius, xRadius;    // y_radius, x_radius
+    uint8_t defaultYRadius, defaultXRadius;
+    uint8_t topSolidBit, lrbSolidBit;
+    uint8_t anim, prevAnim, animFrame;
+    int8_t animFrameTimer;
+    uint8_t mappingFrame;
+    uint8_t renderFlags;         // bit 0 = espejo, bit 1 = volteado vertical
+    uint16_t moveLock;           // move_lock
+    uint8_t spinDashFlag;
+    uint16_t spinDashCounter;
+    uint8_t jumping;
+    uint8_t stickToConvex;
+    uint8_t flipAngle, flipType, flipsRemaining, flipSpeed;
+    uint8_t scrollDelayCounter;
+    uint8_t doubleJumpFlag;
+    uint8_t nextTilt, tilt;
+    uint8_t aiz1WallTimer;       // $41(a0): truco de paredes de AIZ1 en Player_WalkVertR
+    uint16_t maxSpeed, acceleration, deceleration;
+} Player;
+
+typedef struct {
+    int16_t x, y;                // Camera_X_pos, Camera_Y_pos (esquina de la pantalla de la DS)
+    int16_t minX, maxX, minY, maxY;          // limites para la pantalla de la DS
+    int16_t mdMinX, mdMaxX, mdMinY, mdMaxY;  // limites originales (Mega Drive), los usa Player_LevelBound
+    uint16_t distanceFromTop;    // Distance_from_top ($60), cambia al mirar arriba/abajo
+    uint16_t hScrollFrameOffset; // H_scroll_frame_offset: retraso de la camara despues del spindash
+    uint8_t posTableIndex;       // Pos_table_index
+    struct { int16_t x, y; } posTable[64];
+} Camera;
+
+typedef struct {
+    Player sonic;
+    Camera cam;
+    uint8_t held, pressed;       // Ctrl_1_held_logical, Ctrl_1_pressed_logical
+    bool died;
+} Game;
+
+void gameInit(Game *g, const Level *lv);
+// Un cuadro de juego: Sonic_Control (modos, animacion) y la camara. held = botones apretados, en formato BTN_*.
+void gameStep(Game *g, const SpriteSet *spr, uint8_t held);
+
+static inline int16_t playerX(const Player *p) { return (int16_t)(p->xPos >> 16); }
+static inline int16_t playerY(const Player *p) { return (int16_t)(p->yPos >> 16); }
+
+#endif

@@ -1,4 +1,4 @@
-// Pasos 2 y 3 del port: visor de niveles y sprites. Carga AIZ1 y los sprites de Sonic (convertidos por
+// Pasos 2-4 del port: nivel, sprites y fisica/camara de Sonic. Carga AIZ1 y los sprites de Sonic (convertidos por
 // tools/s3k_level.py y tools/s3k_sprite.py) desde NitroFS. Pantalla de arriba: FG en BG1, BG del nivel en BG2 y
 // Sonic con sprites de hardware. Pantalla de abajo: consola con datos y controles.
 #include <nds.h>
@@ -6,7 +6,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "collision.h"
 #include "level.h"
+#include "player.h"
 #include "sprite.h"
 
 // Distribucion del banco A (fondos de la pantalla principal, 128 KB):
@@ -60,7 +62,8 @@ int main(void)
         fatal(err);
     if (!spriteLoad(&s_sonic, "nitro:/sprites", "sonic", err, sizeof(err)))
         fatal(err);
-    printf("%u cuadros, %u animaciones\n", s_sonic.numFrames, s_sonic.numAnims);
+    if (!tablesLoad("nitro:/common", err, sizeof(err)))
+        fatal(err);
 
     videoSetMode(MODE_0_2D);
     vramSetBankA(VRAM_A_MAIN_BG);
@@ -82,14 +85,11 @@ int main(void)
     for (int i = 0; i < MAX_HW_SPRITES; i++)
         oamMain.oamMemory[i].attribute[0] = 1 << 9;
 
-    int sonicX = s_level.startX, sonicY = s_level.startY;
-    int camX = sonicX - 128, camY = sonicY - 96;
-    int maxX = s_level.w[LAYER_FG] * 128 - 256, maxY = s_level.h[LAYER_FG] * 128 - 192;
-
-    Animator anim;
-    animStart(&anim, &s_sonic, 0);
-    bool playing = true, mirror = false;
-    int manualFrame = 0, shownFrame = -1, oamCount = 0;
+    Game game;
+    gameInit(&game, &s_level);
+    int shownFrame = -1, oamCount = 0;
+    bool debugCam = false;
+    int camX = 0, camY = 0;
     HwSprite hw[MAX_HW_SPRITES];
 
     uint32_t tk = 0, tkMax = 0;
@@ -100,40 +100,43 @@ int main(void)
         scanKeys();
         uint32_t held = keysHeld(), down = keysDown();
 
-        int speed = (held & KEY_B) ? 16 : 4;
-        if (held & KEY_LEFT)  camX -= speed;
-        if (held & KEY_RIGHT) camX += speed;
-        if (held & KEY_UP)    camY -= speed;
-        if (held & KEY_DOWN)  camY += speed;
-        if (down & KEY_START) {
-            camX = sonicX - 128;
-            camY = sonicY - 96;
-        }
-        if (camX < 0) camX = 0;
-        if (camY < 0) camY = 0;
-        if (camX > maxX) camX = maxX;
-        if (camY > maxY) camY = maxY;
-
-        if (down & KEY_A)
-            animStart(&anim, &s_sonic, (anim.anim + 1) % s_sonic.numAnims), playing = true;
-        if (down & KEY_Y)
-            animStart(&anim, &s_sonic, (anim.anim + s_sonic.numAnims - 1) % s_sonic.numAnims), playing = true;
-        if (down & (KEY_L | KEY_R)) {
-            if (playing)
-                manualFrame = anim.frame;
-            playing = false;
-            manualFrame += (down & KEY_R) ? 1 : -1;
-            manualFrame = (manualFrame + s_sonic.numFrames) % s_sonic.numFrames;
+        // botones de la DS -> botones de la Mega Drive (A/B/Y/X = salto, como A/B/C)
+        uint8_t md = 0;
+        if (held & KEY_UP)    md |= BTN_UP;
+        if (held & KEY_DOWN)  md |= BTN_DOWN;
+        if (held & KEY_LEFT)  md |= BTN_LEFT;
+        if (held & KEY_RIGHT) md |= BTN_RIGHT;
+        if (held & KEY_B)     md |= BTN_B;
+        if (held & KEY_A)     md |= BTN_C;
+        if (held & KEY_Y)     md |= BTN_A;
+        if (held & KEY_START) md |= BTN_START;
+        if (down & KEY_SELECT) {
+            debugCam = !debugCam;
+            camX = game.cam.x; camY = game.cam.y;
         }
         if (down & KEY_X)
-            playing = true;
-        if (down & KEY_SELECT)
-            mirror = !mirror;
+            gameInit(&game, &s_level); // reiniciar al punto de inicio
 
-        if (playing)
-            animStep(&anim, &s_sonic);
-        int frame = playing ? anim.frame : manualFrame;
-        int n = spriteBuild(&s_sonic, frame, sonicX - camX, sonicY - camY, mirror, SONIC_TILE, hw, MAX_HW_SPRITES);
+        int frame, n;
+        if (debugCam) {
+            // camara libre: la cruceta mueve la camara y Sonic se queda quieto
+            int sp = (held & KEY_B) ? 16 : 4;
+            if (held & KEY_LEFT)  camX -= sp;
+            if (held & KEY_RIGHT) camX += sp;
+            if (held & KEY_UP)    camY -= sp;
+            if (held & KEY_DOWN)  camY += sp;
+            if (camX < 0) camX = 0;
+            if (camY < 0) camY = 0;
+            if (camX > game.cam.maxX) camX = game.cam.maxX;
+            if (camY > game.cam.maxY) camY = game.cam.maxY;
+        } else {
+            gameStep(&game, &s_sonic, md);
+            camX = game.cam.x; camY = game.cam.y;
+        }
+        frame = game.sonic.mappingFrame;
+        bool mirror = game.sonic.renderFlags & 1, vflip = (game.sonic.renderFlags & 2) != 0;
+        n = spriteBuild(&s_sonic, frame, playerX(&game.sonic) - camX, playerY(&game.sonic) - camY, mirror, vflip,
+                        SONIC_TILE, hw, MAX_HW_SPRITES);
         writeOam(hw, n, &oamCount);
 
         // parallax simple mientras no se porta la rutina de deformacion del fondo de AIZ
@@ -147,15 +150,15 @@ int main(void)
         tk = cpuGetTiming() - t0;
         if (tk > tkMax)
             tkMax = tk;
-        printf("\x1b[3;0Hcamara X %04X Y %04X   ", camX, camY);
-        printf("\x1b[4;0Hticks %lu max %lu     ", (unsigned long)tk, (unsigned long)tkMax);
-        printf("\x1b[6;0Hanimacion %02X  cuadro %02X  %s  ", anim.anim, frame, playing ? "      " : "PAUSA");
-        printf("\x1b[7;0Hsprites %d  %s    ", n, mirror ? "izquierda" : "derecha");
-        printf("\x1b[9;0HCruceta: camara   B: rapido\n");
-        printf("A/Y: animacion +/-\n");
-        printf("L/R: cuadro -/+ (pausa)\n");
-        printf("X: reanudar   SELECT: voltear\n");
-        printf("START: centrar en Sonic\n");
+        const Player *p = &game.sonic;
+        printf("\x1b[3;0Hpos %04X,%04X  cam %04X,%04X  ", (uint16_t)playerX(p), (uint16_t)playerY(p), camX, camY);
+        printf("\x1b[4;0Hvel x %6d y %6d  ", p->xVel, p->yVel);
+        printf("\x1b[5;0Hsuelo %6d ang %02X st %02X  ", p->groundVel, p->angle, p->status);
+        printf("\x1b[6;0Hanim %02X cuadro %02X  %s  ", p->anim, frame, debugCam ? "CAMARA LIBRE" : "            ");
+        printf("\x1b[7;0Hticks %lu max %lu     ", (unsigned long)tk, (unsigned long)tkMax);
+        printf("\x1b[9;0HCruceta: mover  A: saltar\n");
+        printf("abajo+A: spindash  B: tambien salta\n");
+        printf("X: reiniciar  SELECT: camara libre\n");
 
         swiWaitForVBlank(); // lo que toca VRAM y registros va justo despues
         if (frame != shownFrame) {

@@ -49,7 +49,12 @@ const uint8_t *spriteFrameTiles(const SpriteSet *s, int frame, int *numTiles);
 // mirror = mirando a la izquierda (bit de render_flags en el original). Los tiles del cuadro deben estar en
 // la VRAM de sprites a partir de tileBase. Omite piezas fuera de la pantalla. Devuelve cuantos escribio en out.
 // El orden importa: el primero queda encima, igual que la primera pieza del mapeo en la Mega Drive.
-int spriteBuild(const SpriteSet *s, int frame, int sx, int sy, bool mirror, uint16_t tileBase, HwSprite *out, int max);
+// vflip = volteado vertical (bit 1 de render_flags, cuando Sonic corre por el techo).
+int spriteBuild(const SpriteSet *s, int frame, int sx, int sy, bool mirror, bool vflip, uint16_t tileBase, HwSprite *out,
+                int max);
+
+// Script de animacion (tal cual el original) y su largo en bytes. NULL si no existe.
+const uint8_t *spriteAnimScript(const SpriteSet *s, int anim, size_t *len);
 
 void animStart(Animator *a, const SpriteSet *s, int anim);
 // Avanza un cuadro de juego (60 por segundo). Los scripts con duracion $FF/$FE/$FD dependen de la velocidad en el

@@ -13,7 +13,11 @@ Formato de salida (todo little-endian), por nivel <id>:
                bits 0-9 tile, 10 flip H, 11 flip V, 12-13 paleta, bit 15 = prioridad (Mega Drive);
                el bit 15 se quita antes de escribir al mapa de la DS
     <id>.chk   chunks 128x128: 64 u16 por chunk (bits 0-9 bloque, 10 flip H, 11 flip V, 12-15 solidez)
-    <id>.sta   u16 x, y: posicion inicial de Sonic en pixeles
+    <id>.sta   u16 x, y: posicion inicial de Sonic; u16 camara xmin, xmax, ymin, ymax (LevelSizes, en pixeles de MD)
+    <id>.col   768 bytes: indice de colision primario por bloque, luego 768 del secundario
+Ademas, en <out>/../common (tablas generales del motor):
+    sine.bin     320 s16 (GetSineCosine)      atan.bin    ArcTanTable
+    angles.bin   256 bytes (AngleArray)       height.bin  HeightMaps   heightrot.bin  HeightMapsRot
     <id>.lay   u16 fg_ancho, fg_alto, bg_ancho, bg_alto (en chunks), luego fg_ancho*fg_alto bytes y bg_ancho*bg_alto bytes
 """
 import argparse
@@ -33,7 +37,10 @@ LEVELS = {
         blocks=[("Levels/AIZ/Blocks/Act 1 Primary.kos", 0x000), ("Levels/AIZ/Blocks/Act 1 Main Level.kos", 0x268)],
         chunks="Levels/AIZ/Chunks/Act 1.kos",
         layout="Levels/AIZ/Layout/1.bin",
+        collision="Levels/AIZ/Collision/1.bin",
         start="Levels/AIZ/Start Location/Sonic/1.bin",
+        # LevelSizes: xstart, xend, ystart, yend de la camara (resoluciones de Mega Drive)
+        camera=(0x1308, 0x6000, 0, 0x390),
         palettes=[("General/Sprites/Sonic/Palettes/SonicAndTails.bin", 0x20), ("Levels/AIZ/Palettes/Main.bin", 0x60)],
     ),
     # AIZ1 intro (playa en llamas): Primary + Secondary
@@ -42,7 +49,9 @@ LEVELS = {
         blocks=[("Levels/AIZ/Blocks/Act 1 Primary.kos", 0x000), ("Levels/AIZ/Blocks/Act 1 Secondary.kos", 0x268)],
         chunks="Levels/AIZ/Chunks/Act 1.kos",
         layout="Levels/AIZ/Layout/1.bin",
+        collision="Levels/AIZ/Collision/1.bin",
         start="Levels/AIZ/Start Location/Sonic/Intro.bin",
+        camera=(0, 0x6000, 0, 0x390),
         palettes=[("General/Sprites/Sonic/Palettes/SonicAndTails.bin", 0x20), ("Levels/AIZ/Palettes/Intro.bin", 0x60)],
     ),
 }
@@ -82,7 +91,11 @@ def load_level(disasm, spec):
         return out
 
     start = struct.unpack_from(">2H", read(disasm, spec["start"]), 0)
-    return dict(start=start, tiles=bytes(tiles), blocks=bytes(blocks), chunks=chunks, pal=pal,
+    # Colision de S3 (AIZ esta en los datos de S3): no intercalada, un byte util en cada palabra
+    # (SolidIndexes usa Solid_AIZ1+1). Primaria en +0, secundaria en +$600; un indice por bloque de 16x16.
+    col = read(disasm, spec["collision"])
+    primary, secondary = col[1:0x600:2], col[0x601:0xC00:2]
+    return dict(start=start, camera=spec["camera"], primary=primary, secondary=secondary, tiles=bytes(tiles), blocks=bytes(blocks), chunks=chunks, pal=pal,
                 fg=rows(0, fgw, fgh), bg=rows(1, bgw, bgh), fgw=fgw, fgh=fgh, bgw=bgw, bgh=bgh)
 
 
@@ -141,11 +154,23 @@ def export_ds(lv, out_dir, name):
     w(".blk", struct.pack("<%dH" % len(blk), *(md_pattern_to_ds(p) for p in blk)))
     chk = struct.unpack(">%dH" % (len(lv["chunks"]) // 2), lv["chunks"])
     w(".chk", struct.pack("<%dH" % len(chk), *chk))
-    w(".sta", struct.pack("<2H", *lv["start"]))
+    w(".sta", struct.pack("<6H", *lv["start"], *lv["camera"]))
+    w(".col", lv["primary"] + lv["secondary"])
     w(".lay", struct.pack("<4H", lv["fgw"], lv["fgh"], lv["bgw"], lv["bgh"]) + b"".join(lv["fg"]) + b"".join(lv["bg"]))
     print("%s: %d tiles en DS (%d movidos desde $400+), %d bloques, %d chunks, FG %dx%d, BG %dx%d chunks" % (
         name, last, len(remap), len(lv["blocks"]) // 8, len(lv["chunks"]) // 128,
         lv["fgw"], lv["fgh"], lv["bgw"], lv["bgh"]))
+
+
+def export_common(disasm, out_dir):
+    os.makedirs(out_dir, exist_ok=True)
+    sine = read(disasm, "Levels/Misc/sine.bin")
+    sine = struct.pack("<%dh" % (len(sine) // 2), *struct.unpack(">%dh" % (len(sine) // 2), sine))
+    files = {"sine.bin": sine, "atan.bin": read(disasm, "Levels/Misc/arctan.bin"),
+             "angles.bin": read(disasm, "Levels/Misc/angles.bin"), "height.bin": read(disasm, "Levels/Misc/Height Maps.bin"),
+             "heightrot.bin": read(disasm, "Levels/Misc/Height Maps Rotated.bin")}
+    for name, data in files.items():
+        open(os.path.join(out_dir, name), "wb").write(data)
 
 
 def render_png(lv, path, which="fg", scale_down=1):
@@ -207,6 +232,7 @@ def main():
     a = ap.parse_args()
     lv = load_level(a.disasm, LEVELS[a.level])
     export_ds(lv, a.out, a.level)
+    export_common(a.disasm, os.path.join(a.out, "..", "common"))
     if a.png:
         render_png(lv, a.png, "fg")
     if a.png_bg:

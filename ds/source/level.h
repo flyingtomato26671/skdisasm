@@ -21,9 +21,11 @@ typedef struct {
     size_t tilesSize;
     uint16_t palette[64];    // BGR555
     uint16_t startX, startY; // posicion inicial de Sonic
+    uint16_t camMinX, camMaxX, camMinY, camMaxY; // LevelSizes (en la Mega Drive)
+    uint8_t colPrimary[768], colSecondary[768];  // indice de colision de cada bloque (Primary/Secondary_collision_addr)
 } Level;
 
-// Carga <dir>/<name>.{lay,chk,blk,til,pal,sta}. Devuelve false y escribe la causa en err si algo falla.
+// Carga <dir>/<name>.{lay,chk,blk,til,pal,sta,col}. Devuelve false y escribe la causa en err si algo falla.
 bool levelLoad(Level *lv, const char *dir, const char *name, char *err, size_t errSize);
 void levelFree(Level *lv);
 

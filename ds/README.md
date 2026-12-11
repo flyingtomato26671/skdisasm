@@ -10,7 +10,7 @@ Se basa en `../nds-template` (lecciones del port de RSDKv4 a DS).
 | 1. ROM de DS que arranca | Listo: compila con BlocksDS (MSYS2 + Wonderful) |
 | 2. Renderizar un nivel | Listo: visor de AIZ1 probado en DS (FG y BG, scroll por cruceta, parallax provisional) |
 | 3. Sprites de Sonic | Listo, probado en DS: 251 cuadros y 36 animaciones, copia de tiles por cuadro como el DPLC |
-| 4. Lógica del jugador | pendiente |
+| 4. Lógica del jugador | Escrita (física, colisión, animación y cámara de Sonic traducidas de `sonic3k.asm`); probada en PC, falta probar en DS |
 | 5. HUD, objetos, menús, sonido | pendiente |
 
 ## Datos del juego
@@ -74,3 +74,10 @@ cc -O2 -Isource -o test_sprite tools/test_sprite.c source/sprite.c
 - Los cuadros `$DA` en adelante usan `Sonic Extra.unc` (como `Sonic_Load_PLC2`).
 - Las animaciones con duración `$FF`/`$FE`/`$FD` (caminar, correr, rodar, empujar) dependen de la velocidad en el original; mientras
   no haya física usan 4 cuadros fijos.
+
+## Paso 4: controles
+
+Vuelve a generar los datos (cambió `.sta` y hay archivos nuevos de colisión): `py tools\s3k_level.py` y `py tools\s3k_sprite.py`.
+
+Cruceta = mover/agacharse/mirar arriba, A o B = saltar, abajo + salto = spindash, X = reiniciar, SELECT = cámara libre.
+Prueba en PC: `cc -O2 -Isource -o test_player tools/test_player.c source/player.c source/collision.c source/level.c source/sprite.c && ./test_player nitrofs`

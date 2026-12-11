@@ -74,9 +74,29 @@ bool levelLoad(Level *lv, const char *dir, const char *name, char *err, size_t e
     uint16_t *sta = readFile(dir, name, "sta", &n, err, errSize);
     if (!sta)
         goto fail;
+    if (n < 12) {
+        snprintf(err, errSize, "%s.sta: archivo viejo, vuelve a correr tools/s3k_level.py", name);
+        free(sta);
+        goto fail;
+    }
     lv->startX = sta[0];
     lv->startY = sta[1];
+    lv->camMinX = sta[2];
+    lv->camMaxX = sta[3];
+    lv->camMinY = sta[4];
+    lv->camMaxY = sta[5];
     free(sta);
+    uint8_t *col = readFile(dir, name, "col", &n, err, errSize);
+    if (!col)
+        goto fail;
+    if (n != sizeof(lv->colPrimary) * 2) {
+        snprintf(err, errSize, "%s.col: tamano %u", name, (unsigned)n);
+        free(col);
+        goto fail;
+    }
+    memcpy(lv->colPrimary, col, sizeof(lv->colPrimary));
+    memcpy(lv->colSecondary, col + sizeof(lv->colPrimary), sizeof(lv->colSecondary));
+    free(col);
     return true;
 
 fail:

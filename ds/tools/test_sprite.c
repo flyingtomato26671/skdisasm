@@ -32,7 +32,7 @@ int main(int argc, char **argv)
         memcpy(vram, tiles, (size_t)nt * 32);
         for (int mirror = 0; mirror < 2; mirror++) {
             HwSprite hw[64];
-            int n = spriteBuild(&s, f, 64, 64, mirror, 0, hw, 64);
+            int n = spriteBuild(&s, f, 64, 64, mirror, false, 0, hw, 64);
             memset(canvas, 0, sizeof(canvas));
             for (int i = n - 1; i >= 0; i--) { // el indice mas bajo queda encima
                 const HwSprite *o = &hw[i];

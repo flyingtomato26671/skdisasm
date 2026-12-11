@@ -87,7 +87,8 @@ const uint8_t *spriteFrameTiles(const SpriteSet *s, int frame, int *numTiles)
     return f + head;
 }
 
-int spriteBuild(const SpriteSet *s, int frame, int sx, int sy, bool mirror, uint16_t tileBase, HwSprite *out, int max)
+int spriteBuild(const SpriteSet *s, int frame, int sx, int sy, bool mirror, bool vflip, uint16_t tileBase, HwSprite *out,
+                int max)
 {
     const uint8_t *f = frameData(s, frame);
     if (!f)
@@ -104,6 +105,10 @@ int spriteBuild(const SpriteSet *s, int frame, int sx, int sy, bool mirror, uint
         if (mirror) {
             x = -x - w; // reflejar la pieza alrededor del centro del objeto
             hf ^= 1;
+        }
+        if (vflip) {
+            y = -y - h;
+            vf ^= 1;
         }
         // las piezas de 24 px se rellenaron a 32 por la derecha/abajo; al voltear, el relleno queda del otro lado
         if (hf)
@@ -127,7 +132,7 @@ int spriteBuild(const SpriteSet *s, int frame, int sx, int sy, bool mirror, uint
     return n;
 }
 
-static const uint8_t *animScript(const SpriteSet *s, int anim, size_t *len)
+const uint8_t *spriteAnimScript(const SpriteSet *s, int anim, size_t *len)
 {
     if (anim < 0 || anim >= s->numAnims)
         return NULL;
@@ -145,7 +150,7 @@ void animStart(Animator *a, const SpriteSet *s, int anim)
     a->index = 0;
     a->timer = 0;
     size_t len;
-    const uint8_t *sc = animScript(s, anim, &len);
+    const uint8_t *sc = spriteAnimScript(s, anim, &len);
     a->frame = (sc && len > 1 && sc[1] < 0xFC) ? sc[1] : 0;
 }
 
@@ -154,7 +159,7 @@ void animStart(Animator *a, const SpriteSet *s, int anim)
 void animStep(Animator *a, const SpriteSet *s)
 {
     size_t len;
-    const uint8_t *sc = animScript(s, a->anim, &len);
+    const uint8_t *sc = spriteAnimScript(s, a->anim, &len);
     if (!sc)
         return;
     if (--a->timer >= 0)
