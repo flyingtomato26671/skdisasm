@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Convierte los sprites de un personaje de S3K (arte sin comprimir + mapeos + DPLC + animaciones) al formato de la DS.
+
+Uso:
+    python3 s3k_sprite.py                      # escribe nitrofs/sprites/sonic.spr y sonic.ani
+    python3 s3k_sprite.py --png hoja.png       # ademas dibuja todos los cuadros a una hoja de revision
+
+En la Mega Drive cada cuadro se arma con piezas de 8..32 px (multiplos de 8) cuyos tiles van por columnas, y el DPLC
+dice que tiles del arte se copian a VRAM para ese cuadro. En la DS los sprites solo miden 8, 16, 32 o 64 px por lado
+y sus tiles van por filas. El convertidor ya resuelve todo eso por cuadro: cada cuadro trae sus piezas en formato DS
+y sus tiles ordenados, listos para copiar con DMA al cambiar de cuadro (lo mismo que hace el DPLC en el original).
+
+Formato .spr (little-endian):
+    u16 numCuadros, u16 maxTiles (el mas grande de todos los cuadros)
+    u32 offset[numCuadros] (desde el inicio del archivo)
+    por cuadro (alineado a 4 bytes):
+        u16 numPiezas, u16 numTiles
+        numPiezas x 8 bytes: s16 x, s16 y, u8 ancho, u8 alto (px reales, para voltear),
+                             u8 forma (bits 0-1 tamano DS, bits 2-3 forma DS: 0 cuadrada, 1 ancha, 2 alta),
+                             u8 banderas (bit 0 flip H, bit 1 flip V, bits 2-3 paleta, bit 7 prioridad MD)
+                             ... seguido de u16 primerTile (relativo al cuadro); son 10 bytes en total por pieza
+        numTiles x 32 bytes de tiles 4bpp en orden DS
+Formato .ani: u16 numAnimaciones, u16 offset[num] (desde el inicio del archivo), luego los scripts tal cual el original.
+"""
+import argparse
+import os
+import struct
+
+import asmdata
+
+CHARACTERS = {
+    "sonic": dict(
+        art=["General/Sprites/Sonic/Art/Sonic.unc", "General/Sprites/Sonic/Art/Sonic Extra.unc"],
+        extra_from=0xDA,  # Sonic_Load_PLC2: los cuadros >= $DA leen el arte de ArtUnc_Sonic_Extra
+        maps=("General/Sprites/Sonic/Map - Sonic.asm", "Map_Sonic_"),
+        dplc=("General/Sprites/Sonic/DPLC - Sonic.asm", "PLC_Sonic_"),
+        anim=("General/Sprites/Sonic/Anim - Sonic.asm", "AniSonic_"),
+        palette=("General/Sprites/Sonic/Palettes/SonicAndTails.bin", 0x20),
+    ),
+}
+
+DS_PAD = {8: 8, 16: 16, 24: 32, 32: 32}
+# (ancho, alto) DS -> (forma, tamano)
+DS_SHAPES = {
+    (8, 8): (0, 0), (16, 16): (0, 1), (32, 32): (0, 2),
+    (16, 8): (1, 0), (32, 8): (1, 1), (32, 16): (1, 2),
+    (8, 16): (2, 0), (8, 32): (2, 1), (16, 32): (2, 2),
+}
+
+
+def load(disasm, spec):
+    rd = lambda rel: open(os.path.join(disasm, rel), "rb").read()
+    arts = [rd(a) for a in spec["art"]]
+    mdata, mlab = asmdata.parse(os.path.join(disasm, spec["maps"][0]))
+    mtab = asmdata.offset_table(mdata, mlab, spec["maps"][1])
+    ddata, dlab = asmdata.parse(os.path.join(disasm, spec["dplc"][0]))
+    dtab = asmdata.offset_table(ddata, dlab, spec["dplc"][1])
+    if len(dtab) != len(mtab):
+        raise ValueError("el mapeo tiene %d cuadros y el DPLC %d" % (len(mtab), len(dtab)))
+    adata, alab = asmdata.parse(os.path.join(disasm, spec["anim"][0]))
+    atab = asmdata.offset_table(adata, alab, spec["anim"][1])
+    frames = []
+    for f in range(len(mtab)):
+        # tiles que el DPLC copia a VRAM para este cuadro, en orden
+        art = arts[1] if f >= spec["extra_from"] else arts[0]
+        p = dtab[f]
+        n = struct.unpack_from(">H", ddata, p)[0]
+        vram = bytearray()
+        for i in range(n):
+            e = struct.unpack_from(">H", ddata, p + 2 + i * 2)[0]
+            cnt, first = (e >> 12) + 1, e & 0xFFF
+            vram += art[first * 32:(first + cnt) * 32]
+        # piezas del mapeo: y (s8), tamano, patron (u16), x (s16)
+        p = mtab[f]
+        n = struct.unpack_from(">H", mdata, p)[0]
+        pieces = []
+        for i in range(n):
+            y, size, pat, x = struct.unpack_from(">bBHh", mdata, p + 2 + i * 6)
+            pieces.append(dict(x=x, y=y, w=((size >> 2) & 3) * 8 + 8, h=(size & 3) * 8 + 8,
+                               tile=pat & 0x7FF, hflip=(pat >> 11) & 1, vflip=(pat >> 12) & 1,
+                               pal=(pat >> 13) & 3, prio=(pat >> 15) & 1))
+        frames.append(dict(vram=bytes(vram), pieces=pieces))
+    # animaciones: hasta el siguiente script (o el final de la tabla de datos usados)
+    starts = sorted(set(atab))
+    anims = []
+    for a in atab:
+        nxt = [s for s in starts if s > a]
+        end = nxt[0] if nxt else len(adata)
+        anims.append(adata[a:end])
+    pal = rd(spec["palette"][0])[:spec["palette"][1]]
+    return frames, anims, pal
+
+
+def md_tile(vram, t):
+    """Tile 8x8 de la Mega Drive como lista de 64 indices de color (o ceros si no se cargo)."""
+    b = vram[t * 32:t * 32 + 32].ljust(32, b"\0")
+    return [(b[i // 2] >> 4) if i % 2 == 0 else (b[i // 2] & 15) for i in range(64)]
+
+
+def piece_pixels(vram, pc):
+    """Pixeles de una pieza sin voltear, w*h indices de color. En la Mega Drive los tiles van por columnas."""
+    w, h = pc["w"], pc["h"]
+    out = [0] * (w * h)
+    cols, rows = w // 8, h // 8
+    for tx in range(cols):
+        for ty in range(rows):
+            t = md_tile(vram, pc["tile"] + tx * rows + ty)
+            for y in range(8):
+                for x in range(8):
+                    out[(ty * 8 + y) * w + tx * 8 + x] = t[y * 8 + x]
+    return out
+
+
+def ds_tiles(pixels, w, h, W, H):
+    """Rellena la pieza a WxH y la parte en tiles DS por filas (nibble bajo = pixel izquierdo)."""
+    out = bytearray()
+    for ty in range(H // 8):
+        for tx in range(W // 8):
+            for y in range(8):
+                for x in range(0, 8, 2):
+                    px = [0, 0]
+                    for k in range(2):
+                        X, Y = tx * 8 + x + k, ty * 8 + y
+                        px[k] = pixels[Y * w + X] if X < w and Y < h else 0
+                    out.append(px[0] | (px[1] << 4))
+    return bytes(out)
+
+
+def export(frames, anims, out_dir, name):
+    os.makedirs(out_dir, exist_ok=True)
+    blobs, max_tiles = [], 0
+    for fr in frames:
+        head, tiles = bytearray(), bytearray()
+        for pc in fr["pieces"]:
+            W, H = DS_PAD[pc["w"]], DS_PAD[pc["h"]]
+            shape, size = DS_SHAPES[(W, H)]
+            first = len(tiles) // 32
+            tiles += ds_tiles(piece_pixels(fr["vram"], pc), pc["w"], pc["h"], W, H)
+            flags = pc["hflip"] | (pc["vflip"] << 1) | (pc["pal"] << 2) | (pc["prio"] << 7)
+            head += struct.pack("<hhBBBBH", pc["x"], pc["y"], pc["w"], pc["h"], size | (shape << 2), flags, first)
+        ntiles = len(tiles) // 32
+        max_tiles = max(max_tiles, ntiles)
+        blob = struct.pack("<HH", len(fr["pieces"]), ntiles) + head
+        blob += bytes(-len(blob) % 4) + tiles
+        blobs.append(blob)
+    hdr = 4 + 4 * len(blobs)
+    offs, pos = [], hdr
+    for b in blobs:
+        pos += -pos % 4
+        offs.append(pos)
+        pos += len(b)
+    data = bytearray(struct.pack("<HH", len(blobs), max_tiles) + struct.pack("<%dI" % len(offs), *offs))
+    for o, b in zip(offs, blobs):
+        data += bytes(o - len(data)) + b
+    open(os.path.join(out_dir, name + ".spr"), "wb").write(data)
+
+    ahdr = 2 + 2 * len(anims)
+    aoffs, pos = [], ahdr
+    for a in anims:
+        aoffs.append(pos)
+        pos += len(a)
+    open(os.path.join(out_dir, name + ".ani"), "wb").write(
+        struct.pack("<H%dH" % len(anims), len(anims), *aoffs) + b"".join(anims))
+    print("%s: %d cuadros, %d animaciones, maximo %d tiles por cuadro (%d bytes de VRAM)" % (
+        name, len(frames), len(anims), max_tiles, max_tiles * 32))
+    return max_tiles
+
+
+def render_sheet(frames, pal, path, cols=16, cell=64):
+    """Hoja de revision dibujada directo desde los datos de la Mega Drive (no desde la salida DS)."""
+    from PIL import Image, ImageDraw
+    colors = [((c >> 1 & 7) * 36, (c >> 5 & 7) * 36, (c >> 9 & 7) * 36) for c in struct.unpack(">16H", pal)]
+    rows = (len(frames) + cols - 1) // cols
+    img = Image.new("RGB", (cols * cell, rows * cell), (40, 40, 60))
+    px = img.load()
+    d = ImageDraw.Draw(img)
+    for f, fr in enumerate(frames):
+        ox, oy = (f % cols) * cell + cell // 2, (f // cols) * cell + cell // 2 + 8
+        d.text(((f % cols) * cell + 2, (f // cols) * cell + 1), "%02X" % f, fill=(160, 160, 160))
+        for pc in reversed(fr["pieces"]):  # la primera pieza va encima
+            pix = piece_pixels(fr["vram"], pc)
+            for y in range(pc["h"]):
+                for x in range(pc["w"]):
+                    c = pix[y * pc["w"] + x]
+                    if not c:
+                        continue
+                    X = pc["w"] - 1 - x if pc["hflip"] else x
+                    Y = pc["h"] - 1 - y if pc["vflip"] else y
+                    sx, sy = ox + pc["x"] + X, oy + pc["y"] + Y
+                    if 0 <= sx < img.width and 0 <= sy < img.height:
+                        px[sx, sy] = colors[c]
+    img.save(path)
+
+
+def main():
+    here = os.path.dirname(os.path.abspath(__file__))
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--disasm", default=os.path.join(here, "..", ".."))
+    ap.add_argument("--out", default=os.path.join(here, "..", "nitrofs", "sprites"))
+    ap.add_argument("--character", default="sonic", choices=sorted(CHARACTERS))
+    ap.add_argument("--png", help="ademas, dibujar todos los cuadros a esta hoja")
+    a = ap.parse_args()
+    frames, anims, pal = load(a.disasm, CHARACTERS[a.character])
+    export(frames, anims, a.out, a.character)
+    if a.png:
+        render_sheet(frames, pal, a.png)
+
+
+if __name__ == "__main__":
+    main()
