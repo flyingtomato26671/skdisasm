@@ -20,3 +20,7 @@ Sound/DAC/generated/hashes.lua
 Sound/PCM/generated/*.inc
 Sound/PCM/generated/*.pcm
 Sound/PCM/generated/hashes.lua
+
+# ROMs originales: no se suben al repositorio
+Split/*.bin
+*.smd
