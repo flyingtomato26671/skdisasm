@@ -19,7 +19,7 @@ static void giveRing(World *w)
 }
 
 // Ids de objeto de AIZ1 ("Object pointers - SK Set 1.asm")
-enum { OBJ_PATHSWAP = 2, OBJ_SPRING = 7 };
+enum { OBJ_PATHSWAP = 2, OBJ_SPRING = 7, OBJ_SPIKES = 8 };
 
 // ---- PathSwap (Obj_PathSwap): al cruzar la linea cambia la capa de colisión de Sonic -------------------------------
 
@@ -187,7 +187,7 @@ static SolidRes solidCont(World *w, Obj *o, Game *g, int d1, int d2, int d3in)
                 int ad = d0 < 0 ? -d0 : d0;
                 if (ad < 0x10)
                     goto horizontal;
-                g->died = true; // Kill_Character: aplastado
+                playerKill(g); // Kill_Character: aplastado
                 r.bottom = true;
                 r.d4 = -2;
                 return r;
@@ -422,6 +422,75 @@ static void springRun(World *w, Obj *o, Game *g, int kind)
     }
 }
 
+// ---- golpes ------------------------------------------------------------------------------------------------------
+
+// HurtCharacter: con anillos los pierde y rebota; sin ellos muere
+static void hurtPlayer(World *w, Game *g, int srcX)
+{
+    Player *p = &g->sonic;
+    if (p->invuln || p->routine != PR_NORMAL)
+        return;
+    if (w->ringCount > 0) {
+        w->ringCount = 0;
+        playerHurt(g, srcX);
+    } else {
+        playerKill(g);
+    }
+}
+
+// sub_24280: pinchos
+static void spikeHurt(World *w, Obj *o, Game *g)
+{
+    Player *p = &g->sonic;
+    if (p->invuln || p->routine != PR_NORMAL)
+        return;
+    p->yPos -= (int32_t)p->yVel << 8; // deshace el ultimo movimiento vertical
+    hurtPlayer(w, g, o->x);
+}
+
+// Obj_Spikes. sub: tipo de movimiento ((subtipo & F) * 2). aux[1]: 0 arriba, 1 abajo, 2 de lado
+static void spikesRun(World *w, Obj *o, Game *g)
+{
+    o->xPrev = o->x;
+    if (o->sub == 2 || o->sub == 4) { // sub_242F6: salen y entran con una pausa de 60 cuadros
+        if (o->wait) {
+            o->wait--;
+        } else if (o->retract) {
+            if (o->off < 0x800) {
+                o->off = 0;
+                o->retract = 0;
+                o->wait = 60;
+            } else {
+                o->off -= 0x800;
+            }
+        } else {
+            o->off += 0x800;
+            if (o->off >= 0x2000) {
+                o->off = 0x2000;
+                o->retract = 1;
+                o->wait = 60;
+            }
+        }
+        if (o->sub == 2)
+            o->y = (int16_t)(o->by + (o->off >> 8));
+        else
+            o->x = (int16_t)(o->bx + (o->off >> 8));
+    }
+    int d1 = o->widthPx + 0xB, d2 = o->heightPx, d3 = o->heightPx + 1;
+    SolidRes r = solidFull(w, o, g, d1, d2, d3);
+    bool hit;
+    if (o->aux[1] == 0)
+        hit = o->standing;     // hacia arriba: Sonic encima
+    else if (o->aux[1] == 1)
+        hit = r.bottom;        // hacia abajo: golpe por debajo
+    else
+        hit = r.side;          // de lado
+    if (hit)
+        spikeHurt(w, o, g);
+    if (o->aux[1] == 2)
+        o->pushing = 0;
+}
+
 // ---- administrador de objetos --------------------------------------------------------------------------------------
 
 static void objectsLoad(World *w, const Game *g)
@@ -468,6 +537,18 @@ static void objectsLoad(World *w, const Game *g)
         o->xPrev = o->x;
         if (o->type == OBJ_PATHSWAP)
             pathSwapInit(o, &g->sonic);
+        if (o->type == OBJ_SPIKES) {
+            static const uint8_t kSize[8][2] = {{0x10, 0x10}, {0x20, 0x10}, {0x30, 0x10}, {0x40, 0x10},
+                                                {0x10, 0x10}, {0x10, 0x20}, {0x10, 0x30}, {0x10, 0x40}};
+            int idx = (o->sub >> 4) & 7;
+            o->widthPx = kSize[idx][0];
+            o->heightPx = kSize[idx][1];
+            o->frame = (uint8_t)idx;
+            o->aux[1] = idx >= 4 ? 2 : ((o->flags & 2) ? 1 : 0);
+            o->bx = o->x;
+            o->by = o->y;
+            o->sub = (uint8_t)((o->sub & 0xF) * 2);
+        }
         if (o->type == OBJ_SPRING) {
             o->vel = (o->sub & 2) ? -0xA00 : -0x1000;
             if (((o->sub >> 3) & 0xE) == 2) { // horizontal
@@ -490,6 +571,7 @@ static void objectsRun(World *w, Game *g)
             continue;
         switch (o->type) {
         case OBJ_PATHSWAP: pathSwapCheck(o, &g->sonic); break;
+        case OBJ_SPIKES: spikesRun(w, o, g); break;
         case OBJ_SPRING: springRun(w, o, g, o->aux[0] ? SPR_HORIZ : SPR_UP); break;
         default: break;
         }
@@ -555,6 +637,9 @@ static int objectsDraw(const World *w, int camX, int camY, DrawCmd *out, int max
         case OBJ_SPRING:
             c.set = o->aux[0] ? SET_SPRING_H : SET_SPRING_V;
             c.frame = (uint8_t)(o->frame + ((o->sub & 2) ? 11 : 0));
+            break;
+        case OBJ_SPIKES:
+            c.set = o->frame >= 4 ? SET_SPIKES_H : SET_SPIKES_V;
             break;
         default: continue;
         }

@@ -42,6 +42,10 @@ typedef struct {
     uint8_t yRadius, xRadius;    // y_radius, x_radius
     uint8_t defaultYRadius, defaultXRadius;
     uint8_t topSolidBit, lrbSolidBit;
+    uint8_t routine;             // PR_*: normal, herido, muerto
+    uint8_t invuln;              // invulnerability_timer: despues de un golpe
+    uint8_t visible;             // si Sonic se dibuja este cuadro (parpadeo al estar invulnerable)
+    uint16_t deadTimer;
     uint8_t ridingObj;           // 1 + indice del objeto sobre el que esta (interact), 0 = ninguno
     uint8_t highPriority;        // art_tile con high_priority: Sonic se dibuja delante de los tiles de prioridad alta
     uint8_t anim, prevAnim, animFrame;
@@ -72,12 +76,15 @@ typedef struct {
     struct { int16_t x, y; } posTable[64];
 } Camera;
 
+enum { PR_NORMAL = 0, PR_HURT = 1, PR_DEAD = 2, PR_RESTART = 3 };
+
 typedef struct Game Game;
 struct Game {
     Player sonic;
     Camera cam;
     uint8_t held, pressed;       // Ctrl_1_held_logical, Ctrl_1_pressed_logical
     bool died;
+    bool restart;                // la muerte termino: hay que reiniciar el nivel
     // Objetos del nivel: se ejecutan despues de Sonic y antes de la camara, como en el bucle del original
     void (*objectsHook)(Game *g, void *ctx);
     void *hookCtx;
@@ -86,6 +93,9 @@ struct Game {
 void gameInit(Game *g, const Level *lv);
 // Para los objetos: Player_TouchFloor aplicado a Sonic
 void playerTouchFloor(Game *g);
+// HurtCharacter con anillos (rebota) y Kill_Character; srcX = X de lo que lo golpeo
+void playerHurt(Game *g, int srcX);
+void playerKill(Game *g);
 // Un cuadro de juego: Sonic_Control (modos, animacion) y la camara. held = botones apretados, en formato BTN_*.
 void gameStep(Game *g, const SpriteSet *spr, uint8_t held);
 

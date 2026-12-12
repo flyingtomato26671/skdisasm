@@ -12,7 +12,7 @@
 #define MAX_RINGS 512
 
 // Que sprite set usa cada comando de dibujo (main.c los carga en este orden)
-enum { SET_RING, SET_SPRING_V, SET_SPRING_H, SET_COUNT };
+enum { SET_RING, SET_SPRING_V, SET_SPRING_H, SET_SPIKES_V, SET_SPIKES_H, SET_COUNT };
 
 typedef struct {
     int16_t x, y;      // posicion del centro en el mundo
@@ -38,6 +38,10 @@ typedef struct {
     int16_t vel;            // velocidad / dato propio del objeto ($30)
     uint8_t anim, prevAnim, animFrame, animTimer, frame;
     uint8_t aux[4];         // datos propios de cada objeto
+    int16_t bx, by;         // posicion base ($30, $32)
+    uint16_t off;           // desplazamiento ($34)
+    uint8_t wait, retract;  // $38 (espera) y $36 (volviendo)
+    uint8_t heightPx;       // height_pixels
 } Obj;
 
 typedef struct {

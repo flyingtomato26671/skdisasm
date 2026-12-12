@@ -51,6 +51,9 @@ _SPRING = [(_LM + "Map - Spring.asm", "Map_Spring_"), (_LM + "Map - Spring.asm",
 # Resortes: el arte es SpikesSprings.nem; el vertical empieza en el tile $10 y el horizontal en el $20
 CHARACTERS["spring_v"] = _static(_LM + "SpikesSprings.nem", _SPRING, 0x10)
 CHARACTERS["spring_h"] = _static(_LM + "SpikesSprings.nem", _SPRING, 0x20)
+_SPIKES = (_LM + "Map - Spikes.asm", "Map_Spikes_")
+CHARACTERS["spikes_v"] = _static(_LM + "SpikesSprings.nem", _SPIKES, 0x8)   # cuadros 0-3, pinchos verticales
+CHARACTERS["spikes_h"] = _static(_LM + "SpikesSprings.nem", _SPIKES, 0x0)   # cuadros 4-7, pinchos de lado
 CHARACTERS["ring"] = dict(art=["General/Sprites/Ring/Ring.nem"], maps=("General/Sprites/Ring/Map - Ring.asm", "Map_Ring_"))
 
 DS_PAD = {8: 8, 16: 16, 24: 32, 32: 32}

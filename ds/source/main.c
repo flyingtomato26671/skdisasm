@@ -31,7 +31,7 @@ static Level s_level;
 static SpriteSet s_sonic;
 static Deform s_deform;
 static SpriteSet s_sets[SET_COUNT]; // sprites de objetos con arte fijo (todo residente en VRAM)
-static const char *const kSetNames[SET_COUNT] = {"ring", "spring_v", "spring_h"};
+static const char *const kSetNames[SET_COUNT] = {"ring", "spring_v", "spring_h", "spikes_v", "spikes_h"};
 #define OBJ_TILES 64 // primer tile de VRAM para objetos (0..63 son de Sonic)
 static volatile uint16_t s_hofs[DEFORM_LINES]; // scroll X del fondo por linea, lo lee la interrupcion de HBlank
 
@@ -152,6 +152,13 @@ int main(void)
             debugCam = !debugCam;
             camX = game.cam.x; camY = game.cam.y;
         }
+        if (game.restart) { // termino la animacion de muerte: reiniciar el nivel y perder una vida
+            int lives = world.lives - 1;
+            gameInit(&game, &s_level);
+            worldInit(&world, &s_level);
+            world.lives = lives > 0 ? lives : 3;
+            game.objectsHook = worldHook, game.hookCtx = &world;
+        }
         if (down & KEY_X)
             gameInit(&game, &s_level), worldInit(&world, &s_level), // reiniciar al punto de inicio
                 game.objectsHook = worldHook, game.hookCtx = &world;
@@ -174,7 +181,7 @@ int main(void)
         }
         frame = game.sonic.mappingFrame;
         bool mirror = game.sonic.renderFlags & 1, vflip = (game.sonic.renderFlags & 2) != 0;
-        n = spriteBuild(&s_sonic, frame, playerX(&game.sonic) - camX, playerY(&game.sonic) - camY, mirror, vflip,
+        n = !game.sonic.visible ? 0 : spriteBuild(&s_sonic, frame, playerX(&game.sonic) - camX, playerY(&game.sonic) - camY, mirror, vflip,
                         SONIC_TILE, hw, MAX_HW_SPRITES);
         // objetos: se dibujan despues de Sonic (indice de OAM mayor = mas atras)
         DrawCmd cmds[64];

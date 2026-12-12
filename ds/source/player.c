@@ -643,6 +643,7 @@ static void Sonic_ChgJumpDir(void)
 }
 
 static void respawn(void);
+void playerKill(Game *g);
 
 static void Player_LevelBound(void)
 {
@@ -665,7 +666,7 @@ static void Player_LevelBound(void)
     }
     // Player_Boundary_CheckBottom
     if ((int16_t)(c->mdMaxY + 0xE0) < Y_POS)
-        s_g->died = true;
+        playerKill(s_g);
 }
 
 static void SonicKnux_Roll(void)
@@ -1463,6 +1464,52 @@ void gameInit(Game *g, const Level *lv)
     }
 }
 
+// Kill_Character
+void playerKill(Game *g)
+{
+    Game *sg = s_g;
+    Player *sa = a0;
+    s_g = g;
+    a0 = &g->sonic;
+    if (a0->routine != PR_DEAD && a0->routine != PR_RESTART) {
+        a0->routine = PR_DEAD;
+        Player_TouchFloor();
+        a0->status |= STATUS_INAIR;
+        a0->yVel = -0x700;
+        a0->xVel = 0;
+        a0->groundVel = 0;
+        a0->anim = 0x18;
+        a0->invuln = 0;
+        a0->ridingObj = 0;
+        a0->status &= (uint8_t)~STATUS_ONOBJ;
+    }
+    s_g = sg;
+    a0 = sa;
+}
+
+// HurtCharacter (con anillos): rebote hacia atras y 2 segundos de invulnerabilidad
+void playerHurt(Game *g, int srcX)
+{
+    Game *sg = s_g;
+    Player *sa = a0;
+    s_g = g;
+    a0 = &g->sonic;
+    a0->routine = PR_HURT;
+    Player_TouchFloor();
+    a0->status |= STATUS_INAIR;
+    a0->yVel = -0x400;
+    a0->xVel = -0x200;
+    if (X_POS >= srcX)
+        a0->xVel = (int16_t)-a0->xVel;
+    a0->groundVel = 0;
+    a0->anim = 0x1A;
+    a0->invuln = 120;
+    a0->ridingObj = 0;
+    a0->status &= (uint8_t)~STATUS_ONOBJ;
+    s_g = sg;
+    a0 = sa;
+}
+
 void playerTouchFloor(Game *g)
 {
     Game *sg = s_g;
@@ -1481,6 +1528,46 @@ void gameStep(Game *g, const SpriteSet *spr, uint8_t held)
     g->pressed = (uint8_t)(held & ~g->held);
     g->held = held;
 
+    a0->visible = 1;
+    if (a0->routine == PR_HURT) {
+        // loc_122BE
+        MoveSprite2();
+        a0->yVel = (int16_t)(a0->yVel + 0x30);
+        if ((int16_t)(g->cam.mdMaxY + 0xE0) < Y_POS) {
+            playerKill(g);
+        } else {
+            SonicKnux_DoLevelCollision();
+            if (!(a0->status & STATUS_INAIR)) {
+                a0->yVel = a0->xVel = a0->groundVel = 0;
+                a0->anim = 0;
+                a0->routine = PR_NORMAL;
+                a0->invuln = 120;
+                a0->spinDashFlag = 0;
+            }
+        }
+        Player_LevelBound();
+        Sonic_RecordPos();
+        Animate_Sonic(spr);
+    } else if (a0->routine == PR_DEAD) {
+        // loc_12390 / sub_123C2: cae sin control y la camara se queda quieta
+        a0->spinDashFlag = 0;
+        MoveSprite();
+        Sonic_RecordPos();
+        Animate_Sonic(spr);
+        if (Y_POS > g->cam.y - CAM_Y_OFFSET + 0x100) {
+            a0->routine = PR_RESTART;
+            a0->deadTimer = 60;
+        }
+        if (g->objectsHook)
+            g->objectsHook(g, g->hookCtx);
+        return;
+    } else if (a0->routine == PR_RESTART) {
+        if (--a0->deadTimer == 0)
+            g->restart = true;
+        if (g->objectsHook)
+            g->objectsHook(g, g->hookCtx);
+        return;
+    } else {
     // Sonic_Control
     switch (a0->status & (STATUS_INAIR | STATUS_ROLL)) {
     case 0: Sonic_MdNormal(); break;
@@ -1492,6 +1579,12 @@ void gameStep(Game *g, const SpriteSet *spr, uint8_t held)
     a0->nextTilt = g_col.primaryAngle;
     a0->tilt = g_col.secondaryAngle;
     Animate_Sonic(spr);
+    // Sonic_Display: parpadeo mientras dura la invulnerabilidad
+    if (a0->invuln) {
+        uint8_t d0 = a0->invuln--;
+        a0->visible = (d0 >> 2) & 1;
+    }
+    }
 
     if (g->died) { // Kill_Character: por ahora reaparecer al inicio
         respawn();
