@@ -52,6 +52,7 @@ typedef struct {
 // Fragmento de una plataforma que se rompe (una pieza del mapeo)
 typedef struct {
     bool used, falling;
+    uint8_t flip;    // la plataforma estaba espejada
     int16_t x;
     int32_t y;       // 16.16
     int16_t yVel;

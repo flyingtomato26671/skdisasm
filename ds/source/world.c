@@ -316,7 +316,7 @@ static void solidTop(World *w, Obj *o, Game *g, int d1, int d3)
 }
 
 // SolidObjectTopSloped2: parte de arriba con perfil (un byte de altura cada 2 px)
-static void solidTopSloped2(World *w, Obj *o, Game *g, int d1, const uint8_t *hm)
+static void solidTopSloped2(World *w, Obj *o, Game *g, int d1, const uint8_t *hm, bool flip)
 {
     Player *p = &g->sonic;
     if (o->standing) {
@@ -324,6 +324,8 @@ static void solidTopSloped2(World *w, Obj *o, Game *g, int d1, const uint8_t *hm
             return;
         if (p->status & STATUS_ONOBJ) { // SolidObjSloped2: sigue el perfil
             int d0 = ((int16_t)(playerX(p) - o->x + d1)) >> 1;
+            if (flip)
+                d0 = d1 - 1 - d0;
             setPlayerY(p, (int16_t)(o->y - (int8_t)hm[d0]) - p->yRadius);
         }
         return;
@@ -333,7 +335,8 @@ static void solidTopSloped2(World *w, Obj *o, Game *g, int d1, const uint8_t *hm
     int d0 = (int16_t)(playerX(p) - o->x + d1);
     if (d0 < 0 || d0 >= d1 * 2)
         return;
-    int top = (int16_t)(o->y - (int8_t)hm[d0 >> 1]);
+    int hi = flip ? (d1 * 2 - 1 - d0) >> 1 : d0 >> 1;
+    int top = (int16_t)(o->y - (int8_t)hm[hi]);
     int d2 = playerY(p);
     int16_t dist = (int16_t)(top - (d2 + (int8_t)p->yRadius + 4));
     if (dist > 0 || dist < -0x10)
@@ -562,6 +565,7 @@ static void collapseRun(World *w, Obj *o, Game *g)
                     Frag *f = &w->frag[k];
                     memset(f, 0, sizeof(*f));
                     f->used = true;
+                    f->flip = (uint8_t)(o->flags & 1);
                     f->x = o->x;
                     f->y = (int32_t)((uint32_t)(uint16_t)o->y << 16);
                     f->piece = (uint8_t)i;
@@ -576,7 +580,7 @@ static void collapseRun(World *w, Obj *o, Game *g)
         if (o->routine == 0 && o->standing)
             o->aux[0] = 1;
     }
-    solidTopSloped2(w, o, g, o->widthPx, kCollapseHeights);
+    solidTopSloped2(w, o, g, o->widthPx, kCollapseHeights, o->flags & 1);
     if (o->routine == 2 && --o->wait == 0) { // sub_205FC: suelta a Sonic y se acaba
         if (o->standing) {
             p->status &= (uint8_t)~(STATUS_ONOBJ | STATUS_PUSH);
@@ -1072,7 +1076,7 @@ int worldDraw(const World *w, int camX, int camY, DrawCmd *out, int max)
     for (int i = 0; i < MAX_FRAGS && n < max; i++) {
         const Frag *f = &w->frag[i];
         if (f->used)
-            out[n++] = (DrawCmd){f->x, (int16_t)(f->y >> 16), SET_COLLAPSE, (uint8_t)(COLLAPSE_FRAG_FRAME + f->piece), 2, 0, 0, 0};
+            out[n++] = (DrawCmd){f->x, (int16_t)(f->y >> 16), SET_COLLAPSE, (uint8_t)(COLLAPSE_FRAG_FRAME + f->piece), 2, f->flip, 0, 0};
     }
     for (int k = 0; k < 2 && n < max; k++) {
         const StarBall *b = &w->ball[k];
