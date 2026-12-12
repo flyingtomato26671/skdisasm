@@ -9,6 +9,38 @@ void worldInit(World *w, const Level *lv)
     memset(w, 0, sizeof(*w));
     w->lv = lv;
     w->lives = 3;
+    static const uint16_t kOscInit[16][2] = {{0x80, 0}, {0x80, 0}, {0x80, 0}, {0x80, 0}, {0x80, 0}, {0x80, 0}, {0x80, 0},
+                                             {0x80, 0}, {0x80, 0}, {0x3848, 0xEE}, {0x2080, 0xB4}, {0x3080, 0x10E},
+                                             {0x5080, 0x1C2}, {0x7080, 0x276}, {0x80, 0}, {0x4000, 0xFE}};
+    w->oscBits = 0x7D;
+    for (int i = 0; i < 16; i++) {
+        w->oscVal[i] = kOscInit[i][0];
+        w->oscVel[i] = kOscInit[i][1];
+    }
+}
+
+// OscillateNumDo: (aceleracion, limite) de Osc_Data2
+static void oscillate(World *w)
+{
+    static const uint8_t kOsc[16][2] = {{2, 0x10}, {2, 0x18}, {2, 0x20}, {2, 0x30}, {4, 0x20}, {8, 8}, {8, 0x40}, {4, 0x40},
+                                        {2, 0x38}, {2, 0x38}, {2, 0x20}, {3, 0x30}, {5, 0x50}, {7, 0x70}, {2, 0x40}, {2, 0x40}};
+    uint16_t bits = w->oscBits;
+    for (int j = 0; j < 16; j++) {
+        int bit = 15 - j;
+        uint8_t d4 = kOsc[j][1];
+        if (!((bits >> bit) & 1)) {
+            w->oscVel[j] = (uint16_t)(w->oscVel[j] + kOsc[j][0]);
+            w->oscVal[j] = (uint16_t)(w->oscVal[j] + w->oscVel[j]);
+            if (!(d4 > (w->oscVal[j] >> 8)))
+                bits |= (uint16_t)(1 << bit);
+        } else {
+            w->oscVel[j] = (uint16_t)(w->oscVel[j] - kOsc[j][0]);
+            w->oscVal[j] = (uint16_t)(w->oscVal[j] + w->oscVel[j]);
+            if (d4 > (w->oscVal[j] >> 8))
+                bits &= (uint16_t)~(1 << bit);
+        }
+    }
+    w->oscBits = bits;
 }
 
 static void giveRing(World *w)
@@ -21,7 +53,8 @@ static void giveRing(World *w)
 }
 
 // Ids de objeto de AIZ1 ("Object pointers - SK Set 1.asm")
-enum { OBJ_PATHSWAP = 2, OBJ_SPRING = 7, OBJ_SPIKES = 8 };
+enum { OBJ_PATHSWAP = 2, OBJ_COLLAPSE = 4, OBJ_SPRING = 7, OBJ_SPIKES = 8, OBJ_STARPOST = 0x34, OBJ_PLANT = 0x35,
+       OBJ_PLATFORM = 0x51 };
 
 // ---- PathSwap (Obj_PathSwap): al cruzar la linea cambia la capa de colisión de Sonic -------------------------------
 
@@ -267,7 +300,7 @@ static void solidTop(World *w, Obj *o, Game *g, int d1, int d3)
             mvSonicOnPtfm(o, p, d3, o->xPrev);
         return;
     }
-    if (p->yVel < 0)
+    if (p->yVel < 0 || p->routine >= PR_DEAD)
         return;
     int d0 = (int16_t)(playerX(p) - o->x + d1);
     if (d0 < 0 || d0 >= d1 * 2)
@@ -276,6 +309,33 @@ static void solidTop(World *w, Obj *o, Game *g, int d1, int d3)
     int d2 = playerY(p);
     int dd1 = d2 + (int8_t)p->yRadius + 4;
     int16_t dist = (int16_t)(top - dd1);
+    if (dist > 0 || dist < -0x10)
+        return;
+    setPlayerY(p, d2 + dist + 3);
+    rideSetRide(w, o, g);
+}
+
+// SolidObjectTopSloped2: parte de arriba con perfil (un byte de altura cada 2 px)
+static void solidTopSloped2(World *w, Obj *o, Game *g, int d1, const uint8_t *hm)
+{
+    Player *p = &g->sonic;
+    if (o->standing) {
+        if (!stillStanding(o, p, d1))
+            return;
+        if (p->status & STATUS_ONOBJ) { // SolidObjSloped2: sigue el perfil
+            int d0 = ((int16_t)(playerX(p) - o->x + d1)) >> 1;
+            setPlayerY(p, (int16_t)(o->y - (int8_t)hm[d0]) - p->yRadius);
+        }
+        return;
+    }
+    if (p->yVel < 0 || p->routine >= PR_DEAD)
+        return;
+    int d0 = (int16_t)(playerX(p) - o->x + d1);
+    if (d0 < 0 || d0 >= d1 * 2)
+        return;
+    int top = (int16_t)(o->y - (int8_t)hm[d0 >> 1]);
+    int d2 = playerY(p);
+    int16_t dist = (int16_t)(top - (d2 + (int8_t)p->yRadius + 4));
     if (dist > 0 || dist < -0x10)
         return;
     setPlayerY(p, d2 + dist + 3);
@@ -432,6 +492,192 @@ static void springRun(World *w, Obj *o, Game *g, int kind)
         }
         springAnimate(o, true);
     }
+}
+
+// ---- plataforma flotante (Obj_FloatingPlatform) ---------------------------------------------------------------------
+
+static void platformRun(World *w, Obj *o, Game *g)
+{
+    int old = o->x;
+    int idx = o->sub & 0xF;
+    int d0, d1;
+    switch (idx) {
+    case 1: case 2: case 3: case 4: {
+        bool horiz = idx <= 2;
+        bool big = (idx == 2 || idx == 4);
+        d1 = big ? 128 : 64;
+        d0 = (w->oscVal[big ? 7 : 2] >> 8) & 0xFF;
+        if (o->flags & 1)
+            d0 = d1 - d0;
+        if (horiz)
+            o->x = (int16_t)(o->bx + d0);
+        else
+            o->y = (int16_t)(o->by - d0);
+        break;
+    }
+    default: { // estacionaria: se hunde un poco al pisarla
+        if (o->standing) {
+            if (o->aux[0] != 0x40)
+                o->aux[0] += 4;
+        } else if (o->aux[0]) {
+            o->aux[0] -= 4;
+        }
+        int16_t s, cc;
+        getSineCosine(o->aux[0], &s, &cc);
+        o->y = (int16_t)(o->by + (s >> 6));
+        break;
+    }
+    }
+    o->xPrev = (int16_t)old;
+    int cx = g->cam.x - 32;
+    if (o->x > cx - 0x30 && o->x < cx + 320 + 0x30) // en pantalla (render_flags bit 7)
+        solidTop(w, o, g, o->widthPx, o->heightPx + 1);
+    else if (o->standing)
+        o->standing = 0;
+}
+
+// ---- plataforma que se rompe (Obj_CollapsingPlatform, AIZ) ---------------------------------------------------------
+
+static const uint8_t kCollapseTimers[30] = {0x30, 0x2C, 0x28, 0x24, 0x20, 0x1C, 0x2E, 0x2A, 0x26, 0x22, 0x1E, 0x1A, 0x2C, 0x28, 0x24,
+                                            0x20, 0x1C, 0x18, 0x2A, 0x26, 0x22, 0x1E, 0x1A, 0x16, 0x28, 0x24, 0x20, 0x1C, 0x18, 0x14};
+static const uint8_t kCollapseHeights[64] = {
+    0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F,
+    0x1F, 0x1F, 0x1E, 0x1E, 0x1D, 0x1D, 0x1C, 0x1C, 0x1B, 0x1B, 0x1A, 0x1A, 0x19, 0x19, 0x18, 0x18, 0x17, 0x17, 0x16, 0x16,
+    0x15, 0x15, 0x14, 0x14, 0x13, 0x13, 0x12, 0x12, 0x11, 0x11, 0x10, 0x10, 0x0F, 0x0F, 0x0E, 0x0E, 0x0E, 0x0E, 0x0E, 0x0E,
+    0x0E, 0x0E, 0x0E, 0x0E};
+#define COLLAPSE_PIECES 24
+#define COLLAPSE_FRAG_FRAME 4 // primer cuadro de fragmentos en el set
+
+static void collapseRun(World *w, Obj *o, Game *g)
+{
+    Player *p = &g->sonic;
+    if (o->routine == 0) {
+        if (o->aux[0]) { // loc_20594
+            if (o->wait == 0) { // ObjPlatformCollapse_CreateFragments
+                for (int i = 0, k = 0; i < COLLAPSE_PIECES; i++) {
+                    while (k < MAX_FRAGS && w->frag[k].used)
+                        k++;
+                    if (k >= MAX_FRAGS)
+                        break;
+                    Frag *f = &w->frag[k];
+                    memset(f, 0, sizeof(*f));
+                    f->used = true;
+                    f->x = o->x;
+                    f->y = (int32_t)((uint32_t)(uint16_t)o->y << 16);
+                    f->piece = (uint8_t)i;
+                    f->timer = kCollapseTimers[i];
+                }
+                o->routine = 2;
+                o->wait = kCollapseTimers[0];
+            } else {
+                o->wait--;
+            }
+        }
+        if (o->routine == 0 && o->standing)
+            o->aux[0] = 1;
+    }
+    solidTopSloped2(w, o, g, o->widthPx, kCollapseHeights);
+    if (o->routine == 2 && --o->wait == 0) { // sub_205FC: suelta a Sonic y se acaba
+        if (o->standing) {
+            p->status &= (uint8_t)~(STATUS_ONOBJ | STATUS_PUSH);
+            p->status |= STATUS_INAIR;
+            p->prevAnim = 1;
+            p->ridingObj = 0;
+        }
+        o->used = false;
+        w->objLoaded[o->layoutIdx] = 0;
+        w->objDestroyed[o->layoutIdx] = 1; // no vuelve a aparecer
+    }
+}
+
+static void fragsStep(World *w, const Game *g)
+{
+    for (int i = 0; i < MAX_FRAGS; i++) {
+        Frag *f = &w->frag[i];
+        if (!f->used)
+            continue;
+        if (!f->falling) {
+            if (--f->timer == 0)
+                f->falling = true;
+        } else {
+            f->y += (int32_t)f->yVel << 8;
+            f->yVel += 0x38;
+            if ((int16_t)(f->y >> 16) > g->cam.y + 192 + 48)
+                f->used = false;
+        }
+        int dx = f->x - g->cam.x;
+        if (dx < -400 || dx > 656)
+            f->used = false;
+    }
+}
+
+// ---- poste de control (Obj_StarPost) ----------------------------------------------------------------------------
+
+static void starpostRun(World *w, Obj *o, Game *g)
+{
+    const Player *p = &g->sonic;
+    int sub = o->sub & 0x7F, last = w->cp.lastPost & 0x7F;
+    if (o->routine == 0) { // init: ya activado antes -> destellos
+        o->routine = 2;
+        if (last >= sub && w->cp.lastPost)
+            o->anim = 2;
+    }
+    if (o->routine == 2) {
+        if (last >= sub && w->cp.lastPost) {
+            if (o->anim == 0)
+                o->anim = 2;
+        } else if (p->routine == PR_NORMAL || p->routine == PR_HURT) {
+            int dx = (int16_t)(playerX(p) - o->x + 8), dy = (int16_t)(playerY(p) - o->y + 0x40);
+            if ((uint16_t)dx < 0x10 && (uint16_t)dy < 0x68) {
+                for (int k = 0; k < 2; k++)
+                    if (!w->ball[k].used) {
+                        w->ball[k] = (StarBall){true, o->x, (int16_t)(o->y - 0x14), 0, 0x20, o->layoutIdx};
+                        break;
+                    }
+                o->anim = 1;
+                o->routine = 4;
+                w->cp = (Checkpoint){(uint8_t)o->sub, o->x, o->y, g->cam.x, g->cam.y, g->cam.resizeRoutine};
+            }
+        }
+    }
+    // Ani_Starpost
+    switch (o->anim) {
+    case 0: o->frame = 0; break;
+    case 1: o->frame = 1; break;
+    default:
+        if (o->animTimer-- == 0) {
+            o->animTimer = 3;
+            o->animFrame ^= 1;
+        }
+        o->frame = o->animFrame ? 4 : 0;
+        break;
+    }
+}
+
+static void ballsStep(World *w)
+{
+    for (int k = 0; k < 2; k++) {
+        StarBall *b = &w->ball[k];
+        if (!b->used)
+            continue;
+        if (--b->timer < 0) {
+            b->used = false;
+            for (int i = 0; i < MAX_OBJECTS; i++)
+                if (w->objs[i].used && w->objs[i].type == OBJ_STARPOST && w->objs[i].layoutIdx == b->layoutIdx) {
+                    w->objs[i].anim = 2;
+                    w->objs[i].frame = 0;
+                }
+            continue;
+        }
+        b->angle = (uint8_t)(b->angle - 0x10);
+    }
+}
+
+void worldRestoreCheckpoint(World *w, Game *g, const Checkpoint *cp)
+{
+    w->cp = *cp;
+    if (cp->lastPost)
+        gameRestoreCheckpoint(g, cp->x, cp->y, cp->camX, cp->camY, cp->resize);
 }
 
 // ---- golpes ------------------------------------------------------------------------------------------------------
@@ -651,6 +897,22 @@ static void objectsLoad(World *w, const Game *g)
             o->by = o->y;
             o->sub = (uint8_t)((o->sub & 0xF) * 2);
         }
+        if (o->type == OBJ_PLATFORM) {
+            o->widthPx = 0x20; // byte_254FA: AIZ solo usa esta fila
+            o->heightPx = 0x14;
+            o->bx = o->x;
+            o->by = o->y;
+        }
+        if (o->type == OBJ_COLLAPSE) {
+            o->widthPx = 0x3C;
+            o->wait = 7;
+            o->frame = (uint8_t)(o->sub & 1);
+        }
+        if (o->type == OBJ_PLANT) {
+            o->bx = o->x;
+            o->by = o->y;
+            o->frame = (uint8_t)(o->sub & 0xF);
+        }
         if (o->type == OBJ_SPRING) {
             o->vel = (o->sub & 2) ? -0xA00 : -0x1000;
             if (((o->sub >> 3) & 0xE) == 2) { // horizontal
@@ -675,6 +937,9 @@ static void objectsRun(World *w, Game *g)
         case OBJ_PATHSWAP: pathSwapCheck(o, &g->sonic); break;
         case OBJ_SPIKES: spikesRun(w, o, g); break;
         case OBJ_SPRING: springRun(w, o, g, o->aux[0] ? SPR_HORIZ : SPR_UP); break;
+        case OBJ_PLATFORM: platformRun(w, o, g); break;
+        case OBJ_COLLAPSE: collapseRun(w, o, g); break;
+        case OBJ_STARPOST: starpostRun(w, o, g); break;
         default: break;
         }
     }
@@ -691,6 +956,10 @@ void worldStep(World *w, Game *g)
     objectsLoad(w, g);
     objectsRun(w, g);
     w->tick++;
+    if (g->sonic.routine < PR_DEAD)
+        oscillate(w);
+    fragsStep(w, g);
+    ballsStep(w);
     // ChangeRingFrame: el cuadro de giro cambia cada 8 cuadros
     if ((int8_t)(--w->ringsTimer) < 0) {
         w->ringsTimer = 7;
@@ -741,9 +1010,11 @@ static int objectsDraw(const World *w, int camX, int camY, DrawCmd *out, int max
     int n = 0;
     for (int i = 0; i < MAX_OBJECTS && n < max; i++) {
         const Obj *o = &w->objs[i];
-        if (!o->used || o->x < camX - 64 || o->x > camX + 256 + 64 || o->y < camY - 64 || o->y > camY + 192 + 64)
+        if (!o->used)
             continue;
-        DrawCmd c = {o->x, o->y, 0, o->frame, 0, (uint8_t)(o->flags & 1), (uint8_t)((o->flags >> 1) & 1)};
+        if (o->type != OBJ_PLANT && (o->x < camX - 64 || o->x > camX + 256 + 64 || o->y < camY - 64 || o->y > camY + 192 + 64))
+            continue;
+        DrawCmd c = {o->x, o->y, 0, o->frame, 0, (uint8_t)(o->flags & 1), (uint8_t)((o->flags >> 1) & 1), 0};
         switch (o->type) {
         case OBJ_SPRING:
             c.set = o->aux[0] ? SET_SPRING_H : SET_SPRING_V;
@@ -752,6 +1023,40 @@ static int objectsDraw(const World *w, int camX, int camY, DrawCmd *out, int max
         case OBJ_SPIKES:
             c.set = o->frame >= 4 ? SET_SPIKES_H : SET_SPIKES_V;
             break;
+        case OBJ_PLATFORM:
+            c.set = SET_PLATFORM;
+            c.frame = 0;
+            c.pal = 2;
+            break;
+        case OBJ_COLLAPSE:
+            if (o->routine != 0)
+                continue; // los fragmentos se dibujan aparte
+            c.set = SET_COLLAPSE;
+            c.pal = 2;
+            break;
+        case OBJ_STARPOST:
+            c.set = SET_STARPOST;
+            break;
+        case OBJ_PLANT: {
+            // Parallax del primer plano (loc_2C270..): la posicion se desplaza respecto a la camara de la Mega Drive
+            int t = (o->sub >> 4) & 0xF;
+            int dx = o->bx - 160 - (camX - 32), dy = o->by - 112 - (camY - 16);
+            int sh = t == 1 ? 4 : t == 2 ? 3 : t == 3 ? 2 : t == 4 ? 1 : -1;
+            if (t == 0 || t > 6) {
+                c.x = o->bx, c.y = o->by;
+            } else if (sh > 0) {
+                c.x = (int16_t)(o->bx + (dx >> sh));
+                c.y = (int16_t)(o->by + (dy >> sh));
+            } else {
+                int m = t == 6 ? 2 : 1;
+                c.x = (int16_t)(o->bx + dx * m);
+                c.y = (int16_t)(o->by + dy * m);
+            }
+            c.set = SET_PLANT;
+            c.pal = 2;
+            c.front = 1;
+            break;
+        }
         default: continue;
         }
         out[n++] = c;
@@ -764,6 +1069,19 @@ int worldDraw(const World *w, int camX, int camY, DrawCmd *out, int max)
 {
     const Level *lv = w->lv;
     int n = objectsDraw(w, camX, camY, out, max);
+    for (int i = 0; i < MAX_FRAGS && n < max; i++) {
+        const Frag *f = &w->frag[i];
+        if (f->used)
+            out[n++] = (DrawCmd){f->x, (int16_t)(f->y >> 16), SET_COLLAPSE, (uint8_t)(COLLAPSE_FRAG_FRAME + f->piece), 2, 0, 0, 0};
+    }
+    for (int k = 0; k < 2 && n < max; k++) {
+        const StarBall *b = &w->ball[k];
+        if (!b->used)
+            continue;
+        int16_t s, cc;
+        getSineCosine((uint8_t)(b->angle - 0x40), &s, &cc);
+        out[n++] = (DrawCmd){(int16_t)(b->x0 + ((cc * 0xC00) >> 16)), (int16_t)(b->y0 + ((s * 0xC00) >> 16)), SET_STARPOST, 2, 0, 0, 0, 0};
+    }
     for (int i = 0; i < MAX_SPILL && n < max; i++) {
         const SpillRing *r = &w->spill[i];
         if (!r->used)

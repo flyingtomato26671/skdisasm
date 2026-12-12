@@ -49,12 +49,28 @@ def _static(art, maps, off=0):
 _LM = "General/Sprites/Level Misc/"
 _SPRING = [(_LM + "Map - Spring.asm", "Map_Spring_"), (_LM + "Map - Spring.asm", "Map_Spring2_")]
 # Resortes: el arte es SpikesSprings.nem; el vertical empieza en el tile $10 y el horizontal en el $20
+# "keep": solo estos cuadros llevan piezas (el resto queda vacio) para no gastar VRAM de sprites (limite de 1024 tiles)
 CHARACTERS["spring_v"] = _static(_LM + "SpikesSprings.nem", _SPRING, 0x10)
+CHARACTERS["spring_v"]["keep"] = [0, 1, 2, 11, 12, 13]
 CHARACTERS["spring_h"] = _static(_LM + "SpikesSprings.nem", _SPRING, 0x20)
+CHARACTERS["spring_h"]["keep"] = [3, 4, 5, 14, 15, 16]
 _SPIKES = (_LM + "Map - Spikes.asm", "Map_Spikes_")
 CHARACTERS["spikes_v"] = _static(_LM + "SpikesSprings.nem", _SPIKES, 0x8)   # cuadros 0-3, pinchos verticales
 CHARACTERS["spikes_h"] = _static(_LM + "SpikesSprings.nem", _SPIKES, 0x0)   # cuadros 4-7, pinchos de lado
+CHARACTERS["spikes_v"]["keep"] = [0, 1, 2, 3]
+CHARACTERS["spikes_h"]["keep"] = [4, 5, 6, 7]
 CHARACTERS["ring"] = dict(art=["General/Sprites/Ring/Ring.nem"], maps=("General/Sprites/Ring/Map - Ring.asm", "Map_Ring_"))
+
+_AIZ = "Levels/AIZ/"
+_AIZMO = _AIZ + "Misc Object Data/"
+# Plantas de primer plano (ArtTile_AIZMisc1), plataforma flotante (ArtTile_AIZFloatingPlatform), poste de control
+# (ArtTile_StarPost+8) y plataforma que se rompe (usa tiles del propio nivel desde el $001; se parte en piezas sueltas)
+CHARACTERS["plant"] = dict(art=[_AIZ + "Nemesis Art/Misc Art 1.nem"], maps=(_AIZMO + "Map - Foreground Plant.asm", "Map_AIZForegroundPlant_"))
+CHARACTERS["platform"] = dict(art=[_AIZ + "Nemesis Art/Cork Floor 1.nem"], maps=(_AIZMO + "Map - Floating Platform.asm", "Map_AIZFloatingPlatform_"))
+CHARACTERS["starpost"] = _static("General/Sprites/Enemy Misc/EnemyPtsStarpost.nem",
+                                 ("General/Sprites/Starpost/Map - Starpost.asm", "Map_StarPost_"), 8)
+CHARACTERS["collapse"] = dict(level="aiz1", art=[], split=[2],
+                              maps=(_AIZMO + "Map - Collapsing Platform.asm", "Map_AIZCollapsingPlatform_"), tile_offset=1, keep=[0] + list(range(4, 28)))
 
 DS_PAD = {8: 8, 16: 16, 24: 32, 32: 32}
 # (ancho, alto) DS -> (forma, tamano)
@@ -68,6 +84,9 @@ DS_SHAPES = {
 def load(disasm, spec):
     rd = lambda rel: open(os.path.join(disasm, rel), "rb").read()
     arts = [compression.nemesis(rd(a))[0] if a.endswith(".nem") else rd(a) for a in spec["art"]]
+    if "level" in spec:  # arte = tiles 8x8 del nivel
+        import s3k_level
+        arts = [s3k_level.load_level(disasm, s3k_level.LEVELS[spec["level"]])["tiles"]]
     # uno o varios mapeos (el segundo, por ejemplo, es la version con otra paleta); sus cuadros se numeran seguidos
     mapspecs = spec["maps"] if isinstance(spec["maps"], list) else [spec["maps"]]
     mlist = []  # (datos, offset del cuadro)
@@ -117,6 +136,14 @@ def load(disasm, spec):
         nxt = [s for s in starts if s > a]
         end = nxt[0] if nxt else len(adata)
         anims.append(adata[a:end])
+    # cuadros partidos: una pieza por cuadro nuevo (fragmentos que caen), al final de la lista
+    for sf in spec.get("split", []):
+        for pc in list(frames[sf]["pieces"]):
+            frames.append(dict(vram=frames[sf]["vram"], pieces=[dict(pc)]))
+    if "keep" in spec:
+        for i, fr in enumerate(frames):
+            if i not in spec["keep"]:
+                fr["pieces"] = []
     pal = rd(spec["palette"][0])[:spec["palette"][1]] if "palette" in spec else bytes(32)
     return frames, anims, pal
 

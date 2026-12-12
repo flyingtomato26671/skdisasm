@@ -1464,6 +1464,26 @@ void gameInit(Game *g, const Level *lv)
     }
 }
 
+// Load_Starpost_Settings: Sonic y la camara en el punto de control
+void gameRestoreCheckpoint(Game *g, int x, int y, int camX, int camY, int resize)
+{
+    g->sonic.xPos = (int32_t)((uint32_t)(uint16_t)x << 16);
+    g->sonic.yPos = (int32_t)((uint32_t)(uint16_t)y << 16);
+    Camera *c = &g->cam;
+    c->resizeRoutine = (uint8_t)resize;
+    aiz1Resize(c);
+    c->x = (int16_t)camX;
+    c->y = (int16_t)camY;
+    if (c->x < c->minX) c->x = c->minX;
+    if (c->x > c->maxX) c->x = c->maxX;
+    if (c->y < c->minY) c->y = c->minY;
+    if (c->y > c->maxY) c->y = c->maxY;
+    for (int i = 0; i < 64; i++) {
+        c->posTable[i].x = (int16_t)x;
+        c->posTable[i].y = (int16_t)y;
+    }
+}
+
 // Kill_Character
 void playerKill(Game *g)
 {

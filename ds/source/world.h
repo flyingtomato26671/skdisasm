@@ -12,13 +12,15 @@
 #define MAX_RINGS 512
 
 // Que sprite set usa cada comando de dibujo (main.c los carga en este orden)
-enum { SET_RING, SET_SPRING_V, SET_SPRING_H, SET_SPIKES_V, SET_SPIKES_H, SET_COUNT };
+enum { SET_RING, SET_SPRING_V, SET_SPRING_H, SET_SPIKES_V, SET_SPIKES_H, SET_PLANT, SET_PLATFORM, SET_STARPOST, SET_COLLAPSE,
+       SET_COUNT };
 
 typedef struct {
     int16_t x, y;      // posicion del centro en el mundo
     uint8_t set, frame;
     uint8_t pal;       // linea de paleta que se suma a la de la pieza
     uint8_t hflip, vflip;
+    uint8_t front;     // se dibuja delante de todo (plantas de primer plano)
 } DrawCmd;
 
 #define MAX_OBJECTS 48
@@ -45,6 +47,33 @@ typedef struct {
 } Obj;
 
 #define MAX_SPILL 32
+#define MAX_FRAGS 48
+
+// Fragmento de una plataforma que se rompe (una pieza del mapeo)
+typedef struct {
+    bool used, falling;
+    int16_t x;
+    int32_t y;       // 16.16
+    int16_t yVel;
+    uint8_t piece, timer;
+} Frag;
+
+// Bola que gira alrededor del poste de control al activarlo
+typedef struct {
+    bool used;
+    int16_t x0, y0;
+    uint8_t angle;
+    int8_t timer;
+    uint16_t layoutIdx;
+} StarBall;
+
+// Datos que sobreviven a la muerte (Save_Level_Data)
+typedef struct {
+    uint8_t lastPost;      // Last_star_post_hit
+    int16_t x, y;
+    int16_t camX, camY;    // en coordenadas de la DS
+    uint8_t resize;
+} Checkpoint;
 
 // Obj_Bouncing_Ring: anillo que sale disparado al recibir un golpe
 typedef struct {
@@ -68,9 +97,15 @@ typedef struct {
     uint8_t spillCounter, spillFrame; // Ring_spill_anim_counter / _frame
     uint16_t spillAccum;              // Ring_spill_anim_accum
     uint8_t tick;                     // V_int_run_count
+    Frag frag[MAX_FRAGS];
+    StarBall ball[2];
+    Checkpoint cp;
+    uint16_t oscBits, oscVal[16], oscVel[16]; // Oscillating_table
 } World;
 
 void worldInit(World *w, const Level *lv);
+// Despues de worldInit, tras morir: devuelve el punto de control guardado y lo aplica a Sonic
+void worldRestoreCheckpoint(World *w, Game *g, const Checkpoint *cp);
 // Un cuadro: anima los anillos y prueba la colision con Sonic.
 void worldStep(World *w, Game *g);
 // Para Game.objectsHook

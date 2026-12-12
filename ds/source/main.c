@@ -31,7 +31,7 @@ static Level s_level;
 static SpriteSet s_sonic;
 static Deform s_deform;
 static SpriteSet s_sets[SET_COUNT]; // sprites de objetos con arte fijo (todo residente en VRAM)
-static const char *const kSetNames[SET_COUNT] = {"ring", "spring_v", "spring_h", "spikes_v", "spikes_h"};
+static const char *const kSetNames[SET_COUNT] = {"ring", "spring_v", "spring_h", "spikes_v", "spikes_h", "plant", "platform", "starpost", "collapse"};
 #define OBJ_TILES 64 // primer tile de VRAM para objetos (0..63 son de Sonic)
 static volatile uint16_t s_hofs[DEFORM_LINES]; // scroll X del fondo por linea, lo lee la interrupcion de HBlank
 
@@ -56,7 +56,7 @@ static void writeOam(const HwSprite *hw, int n, int *prevCount)
         SpriteEntry *e = &oamMain.oamMemory[i];
         e->attribute[0] = (uint16_t)((o->y & 0xFF) | (o->shape << 14));                 // 16 colores, sin affine
         e->attribute[1] = (uint16_t)((o->x & 0x1FF) | (o->hflip << 12) | (o->vflip << 13) | (o->size << 14));
-        e->attribute[2] = (uint16_t)(o->tile | (1 << 10) | (o->palette << 12));          // prioridad 1, igual que el FG
+        e->attribute[2] = (uint16_t)(o->tile | ((o->mdPriority == 2 ? 0 : 1) << 10) | (o->palette << 12)); // prioridad 1 = la del FG; 0 = delante de todo
     }
     for (int i = n; i < *prevCount; i++)
         oamMain.oamMemory[i].attribute[0] = 1 << 9; // desactivado
@@ -108,6 +108,8 @@ int main(void)
         for (int i = 0; i < SET_COUNT; i++) {
             uint16_t base = next;
             next = spriteLayoutResident(&s_sets[i], base);
+            if (next > 1024)
+                fatal("Demasiados tiles de sprites (maximo 1024)");
             for (int f = 0; f < s_sets[i].numFrames; f++) {
                 int nt;
                 const uint8_t *tiles = spriteFrameTiles(&s_sets[i], f, &nt);
@@ -164,10 +166,12 @@ int main(void)
             }
             fadeIn = 16;
             int lives = world.lives - 1;
+            Checkpoint cp = world.cp; // el punto de control sobrevive a la muerte
             gameInit(&game, &s_level);
             worldInit(&world, &s_level);
             world.lives = lives > 0 ? lives : 3;
             game.objectsHook = worldHook, game.hookCtx = &world;
+            worldRestoreCheckpoint(&world, &game, &cp);
         }
         if (down & KEY_X)
             gameInit(&game, &s_level), worldInit(&world, &s_level), // reiniciar al punto de inicio
@@ -202,7 +206,11 @@ int main(void)
             int added = spriteBuild(set, c->frame, c->x - camX, c->y - camY, c->hflip, c->vflip,
                                     set->frameBase[c->frame], hw + n, MAX_HW_SPRITES - n);
             for (int k = 0; k < added; k++)
+            {
                 hw[n + k].palette = (uint8_t)((hw[n + k].palette + c->pal) & 3);
+                if (c->front)
+                    hw[n + k].mdPriority = 2;
+            }
             n += added;
         }
         writeOam(hw, n, &oamCount);

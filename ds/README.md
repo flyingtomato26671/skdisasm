@@ -87,4 +87,5 @@ Prueba en PC: `cc -O2 -Isource -o test_player tools/test_player.c source/player.
 Hecho: anillos, fondo con deformacion, camara dinamica (AIZ1_Resize), loops (PathSwap), resortes, pinchos,
 golpes con anillos esparcidos (Obj_Bouncing_Ring), muerte con caida y fundido a negro, y tiles animados (AniPLC).
 Despues de actualizar, regenera los datos (`py tools\s3k_level.py` genera tambien `aiz1.ani`) y recompila.
-Falta: monitores, checkpoint, plataformas, plantas de primer plano, enemigos, jefe, HUD y menus.
+Tambien: poste de control (la muerte reaparece ahi), plataformas flotantes, plataformas que se rompen y plantas de
+primer plano con parallax. Falta: monitores, enemigos, jefe, HUD y menus, bonus de estrellas del poste (20+ anillos).

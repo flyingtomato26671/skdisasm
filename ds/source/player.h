@@ -96,6 +96,8 @@ void playerTouchFloor(Game *g);
 // HurtCharacter con anillos (rebota) y Kill_Character; srcX = X de lo que lo golpeo
 void playerHurt(Game *g, int srcX);
 void playerKill(Game *g);
+// Punto de control: coloca a Sonic en (x, y) con la camara guardada (coordenadas de la DS) y la rutina de limites
+void gameRestoreCheckpoint(Game *g, int x, int y, int camX, int camY, int resize);
 // Un cuadro de juego: Sonic_Control (modos, animacion) y la camara. held = botones apretados, en formato BTN_*.
 void gameStep(Game *g, const SpriteSet *spr, uint8_t held);
 
