@@ -42,6 +42,7 @@ typedef struct {
     uint8_t yRadius, xRadius;    // y_radius, x_radius
     uint8_t defaultYRadius, defaultXRadius;
     uint8_t topSolidBit, lrbSolidBit;
+    uint8_t highPriority;        // art_tile con high_priority: Sonic se dibuja delante de los tiles de prioridad alta
     uint8_t anim, prevAnim, animFrame;
     int8_t animFrameTimer;
     uint8_t mappingFrame;
@@ -70,14 +71,20 @@ typedef struct {
     struct { int16_t x, y; } posTable[64];
 } Camera;
 
-typedef struct {
+typedef struct Game Game;
+struct Game {
     Player sonic;
     Camera cam;
     uint8_t held, pressed;       // Ctrl_1_held_logical, Ctrl_1_pressed_logical
     bool died;
-} Game;
+    // Objetos del nivel: se ejecutan despues de Sonic y antes de la camara, como en el bucle del original
+    void (*objectsHook)(Game *g, void *ctx);
+    void *hookCtx;
+};
 
 void gameInit(Game *g, const Level *lv);
+// Para los objetos: Player_TouchFloor aplicado a Sonic
+void playerTouchFloor(Game *g);
 // Un cuadro de juego: Sonic_Control (modos, animacion) y la camara. held = botones apretados, en formato BTN_*.
 void gameStep(Game *g, const SpriteSet *spr, uint8_t held);
 

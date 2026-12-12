@@ -124,6 +124,7 @@ int main(void)
     gameInit(&game, &s_level);
     static World world;
     worldInit(&world, &s_level);
+    game.objectsHook = worldHook, game.hookCtx = &world;
     int shownFrame = -1, oamCount = 0;
     bool debugCam = false;
     int camX = 0, camY = 0;
@@ -152,7 +153,8 @@ int main(void)
             camX = game.cam.x; camY = game.cam.y;
         }
         if (down & KEY_X)
-            gameInit(&game, &s_level), worldInit(&world, &s_level); // reiniciar al punto de inicio
+            gameInit(&game, &s_level), worldInit(&world, &s_level), // reiniciar al punto de inicio
+                game.objectsHook = worldHook, game.hookCtx = &world;
 
         int frame, n;
         if (debugCam) {
@@ -168,7 +170,6 @@ int main(void)
             if (camY > game.cam.maxY) camY = game.cam.maxY;
         } else {
             gameStep(&game, &s_sonic, md);
-            worldStep(&world, &game);
             camX = game.cam.x; camY = game.cam.y;
         }
         frame = game.sonic.mappingFrame;

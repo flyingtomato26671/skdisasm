@@ -1423,6 +1423,17 @@ void gameInit(Game *g, const Level *lv)
     }
 }
 
+void playerTouchFloor(Game *g)
+{
+    Game *sg = s_g;
+    Player *sa = a0;
+    s_g = g;
+    a0 = &g->sonic;
+    Player_TouchFloor();
+    s_g = sg;
+    a0 = sa;
+}
+
 void gameStep(Game *g, const SpriteSet *spr, uint8_t held)
 {
     s_g = g;
@@ -1452,6 +1463,9 @@ void gameStep(Game *g, const SpriteSet *spr, uint8_t held)
         c->hScrollFrameOffset = 0;
         return;
     }
+
+    if (g->objectsHook)
+        g->objectsHook(g, g->hookCtx);
 
     // Do_ResizeEvents y DeformBgLayer
     aiz1Resize(&g->cam);

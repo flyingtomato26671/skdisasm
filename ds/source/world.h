@@ -3,6 +3,7 @@
 #ifndef WORLD_H
 #define WORLD_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "level.h"
@@ -20,8 +21,24 @@ typedef struct {
     uint8_t hflip, vflip;
 } DrawCmd;
 
+#define MAX_OBJECTS 48
+
+typedef struct {
+    bool used;
+    uint16_t layoutIdx;     // indice en lv->objs (para no volver a cargarlo)
+    uint8_t type, sub;
+    uint8_t flags;          // render_flags/status del original: bit 0 = espejo, bit 1 = volteo vertical
+    int16_t x, y;
+    uint8_t routine;
+    uint8_t side[2];        // PathSwap: de que lado de la linea estaba Sonic ($34)
+    uint8_t standing;       // bit de status del objeto: Sonic esta encima
+} Obj;
+
 typedef struct {
     const Level *lv;
+    Obj objs[MAX_OBJECTS];
+    uint8_t objLoaded[1024];   // bit 7 del respawn: el objeto esta cargado
+    uint8_t objDestroyed[1024];
     uint16_t ringState[MAX_RINGS]; // 0 = activo, $FFFF = ya no esta, si no: (temporizador << 8) | cuadro del destello
     uint8_t ringsFrame, ringsTimer; // Rings_frame, Rings_frame_timer
     int ringCount;                  // Ring_count
@@ -31,6 +48,8 @@ typedef struct {
 void worldInit(World *w, const Level *lv);
 // Un cuadro: anima los anillos y prueba la colision con Sonic.
 void worldStep(World *w, Game *g);
+// Para Game.objectsHook
+void worldHook(Game *g, void *ctx);
 // Comandos de dibujo de lo que se ve con la camara en (camX, camY) (esquina de la pantalla de la DS).
 int worldDraw(const World *w, int camX, int camY, DrawCmd *out, int max);
 
