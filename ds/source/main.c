@@ -136,6 +136,7 @@ int main(void)
     cpuStartTiming(0);
 
     int fadeIn = 0;
+    uint32_t timeFrames = 0;
     while (1) {
         uint32_t t0 = cpuGetTiming();
         scanKeys();
@@ -165,6 +166,7 @@ int main(void)
                 setBrightness(3, -i);
             }
             fadeIn = 16;
+            timeFrames = 0;
             int lives = world.lives - 1;
             Checkpoint cp = world.cp; // el punto de control sobrevive a la muerte
             gameInit(&game, &s_level);
@@ -173,6 +175,7 @@ int main(void)
             game.objectsHook = worldHook, game.hookCtx = &world;
             worldRestoreCheckpoint(&world, &game, &cp);
         }
+        if (down & KEY_X) timeFrames = 0;
         if (down & KEY_X)
             gameInit(&game, &s_level), worldInit(&world, &s_level), // reiniciar al punto de inicio
                 game.objectsHook = worldHook, game.hookCtx = &world;
@@ -247,6 +250,11 @@ int main(void)
         printf("\x1b[4;0Hvel x %6d y %6d  ", p->xVel, p->yVel);
         printf("\x1b[5;0Hsuelo %6d ang %02X st %02X  ", p->groundVel, p->angle, p->status);
         printf("\x1b[6;0Hanim %02X cuadro %02X  %s  ", p->anim, frame, debugCam ? "CAMARA LIBRE" : "            ");
+        if (game.sonic.routine == PR_NORMAL || game.sonic.routine == PR_HURT)
+            timeFrames++;
+        unsigned secs = timeFrames / 60;
+        printf("\x1b[9;0HVIDAS %d  ANILLOS %3d  TIEMPO %u:%02u  ", world.lives, world.ringCount, secs / 60, secs % 60);
+        printf("\x1b[10;0HZAPATILLAS %3u  INVENC. %3u  ESCUDO %d  ", world.shoesTimer / 60, world.invTimer / 60, world.shield);
         printf("\x1b[7;0Hticks %lu max %lu  anillos %3d  ", (unsigned long)tk, (unsigned long)tkMax, world.ringCount);
         printf("\x1b[9;0HCruceta: mover  A: saltar\n");
         printf("abajo+A: spindash  B: tambien salta\n");
