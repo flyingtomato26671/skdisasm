@@ -42,6 +42,7 @@ typedef struct {
     uint8_t yRadius, xRadius;    // y_radius, x_radius
     uint8_t defaultYRadius, defaultXRadius;
     uint8_t topSolidBit, lrbSolidBit;
+    uint8_t ridingObj;           // 1 + indice del objeto sobre el que esta (interact), 0 = ninguno
     uint8_t highPriority;        // art_tile con high_priority: Sonic se dibuja delante de los tiles de prioridad alta
     uint8_t anim, prevAnim, animFrame;
     int8_t animFrameTimer;

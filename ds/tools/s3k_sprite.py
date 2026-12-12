@@ -42,6 +42,15 @@ CHARACTERS = {
 
 # Objetos con arte fijo (sin DPLC): todo el arte esta en VRAM y los mapeos apuntan a tiles absolutos.
 # art_tile del original: la paleta y la prioridad de las piezas se suman en el juego, no aqui.
+def _static(art, maps, off=0):
+    return dict(art=art if isinstance(art, list) else [art], maps=maps, tile_offset=off)
+
+
+_LM = "General/Sprites/Level Misc/"
+_SPRING = [(_LM + "Map - Spring.asm", "Map_Spring_"), (_LM + "Map - Spring.asm", "Map_Spring2_")]
+# Resortes: el arte es SpikesSprings.nem; el vertical empieza en el tile $10 y el horizontal en el $20
+CHARACTERS["spring_v"] = _static(_LM + "SpikesSprings.nem", _SPRING, 0x10)
+CHARACTERS["spring_h"] = _static(_LM + "SpikesSprings.nem", _SPRING, 0x20)
 CHARACTERS["ring"] = dict(art=["General/Sprites/Ring/Ring.nem"], maps=("General/Sprites/Ring/Map - Ring.asm", "Map_Ring_"))
 
 DS_PAD = {8: 8, 16: 16, 24: 32, 32: 32}
@@ -56,8 +65,14 @@ DS_SHAPES = {
 def load(disasm, spec):
     rd = lambda rel: open(os.path.join(disasm, rel), "rb").read()
     arts = [compression.nemesis(rd(a))[0] if a.endswith(".nem") else rd(a) for a in spec["art"]]
-    mdata, mlab = asmdata.parse(os.path.join(disasm, spec["maps"][0]))
-    mtab = asmdata.offset_table(mdata, mlab, spec["maps"][1])
+    # uno o varios mapeos (el segundo, por ejemplo, es la version con otra paleta); sus cuadros se numeran seguidos
+    mapspecs = spec["maps"] if isinstance(spec["maps"], list) else [spec["maps"]]
+    mlist = []  # (datos, offset del cuadro)
+    for mfile, mlabel in mapspecs:
+        md, ml = asmdata.parse(os.path.join(disasm, mfile))
+        mlist += [(md, o) for o in asmdata.offset_table(md, ml, mlabel)]
+    mtab = mlist
+    tile_off = spec.get("tile_offset", 0)
     dtab = ddata = None
     if "dplc" in spec:
         ddata, dlab = asmdata.parse(os.path.join(disasm, spec["dplc"][0]))
@@ -83,13 +98,13 @@ def load(disasm, spec):
                 cnt, first = (e >> 12) + 1, e & 0xFFF
                 vram += art[first * 32:(first + cnt) * 32]
         # piezas del mapeo: y (s8), tamano, patron (u16), x (s16)
-        p = mtab[f]
+        mdata, p = mtab[f]
         n = struct.unpack_from(">H", mdata, p)[0]
         pieces = []
         for i in range(n):
             y, size, pat, x = struct.unpack_from(">bBHh", mdata, p + 2 + i * 6)
             pieces.append(dict(x=x, y=y, w=((size >> 2) & 3) * 8 + 8, h=(size & 3) * 8 + 8,
-                               tile=pat & 0x7FF, hflip=(pat >> 11) & 1, vflip=(pat >> 12) & 1,
+                               tile=(pat & 0x7FF) + (tile_off if dtab is None else 0), hflip=(pat >> 11) & 1, vflip=(pat >> 12) & 1,
                                pal=(pat >> 13) & 3, prio=(pat >> 15) & 1))
         frames.append(dict(vram=bytes(vram), pieces=pieces))
     # animaciones: hasta el siguiente script (o el final de la tabla de datos usados)

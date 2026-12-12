@@ -815,7 +815,34 @@ static void Player_JumpAngle(void)
             d0 = ((unsigned)d0 + 2 > 0xFF) ? 0 : (uint8_t)(d0 + 2);
         a0->angle = d0;
     }
-    // Player_JumpFlip: volteretas (solo las usan objetos que todavia no se portan)
+    // Player_JumpFlip: volteretas (resortes y otros objetos)
+    uint8_t fa = a0->flipAngle;
+    if (!fa)
+        return;
+    bool right = a0->groundVel >= 0;
+    if (!right && (int8_t)a0->flipType < 0)
+        right = true;
+    if (right) {
+        unsigned sum = (unsigned)fa + a0->flipSpeed;
+        fa = (uint8_t)sum;
+        if (sum > 0xFF) {
+            if (a0->flipsRemaining-- == 0) { // subq.b #1 con carry: se acaban las vueltas
+                a0->flipsRemaining = 0;
+                fa = 0;
+            }
+        }
+    } else {
+        if (fa < a0->flipSpeed) {
+            fa = (uint8_t)(fa - a0->flipSpeed);
+            if (a0->flipsRemaining-- == 0) {
+                a0->flipsRemaining = 0;
+                fa = 0;
+            }
+        } else {
+            fa = (uint8_t)(fa - a0->flipSpeed);
+        }
+    }
+    a0->flipAngle = fa;
 }
 
 static void Player_TouchFloor(void)
@@ -1144,6 +1171,19 @@ static void Animate_Sonic(const SpriteSet *spr)
         return;
     }
     if (dur == 0xFF) { // caminar / correr: el cuadro depende del angulo y el tiempo de la velocidad
+        if (a0->flipAngle && !(a0->flipType & 0x7F)) { // Anim_Tumble
+            uint8_t fa = a0->flipAngle;
+            if (!(a0->status & 1)) {
+                a0->renderFlags &= 0xFC;
+                fa = (uint8_t)(fa + 0x0B);
+            } else {
+                a0->renderFlags |= 3;
+                fa = (uint8_t)(0x8F - fa);
+            }
+            a0->mappingFrame = (uint8_t)(0x31 + fa / 0x16);
+            a0->animFrameTimer = 0;
+            return;
+        }
         uint8_t ang = a0->angle, d1 = 0;
         if ((int8_t)ang > 0)
             ang--;

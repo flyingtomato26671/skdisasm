@@ -19,7 +19,7 @@ static void giveRing(World *w)
 }
 
 // Ids de objeto de AIZ1 ("Object pointers - SK Set 1.asm")
-enum { OBJ_PATHSWAP = 2 };
+enum { OBJ_PATHSWAP = 2, OBJ_SPRING = 7 };
 
 // ---- PathSwap (Obj_PathSwap): al cruzar la linea cambia la capa de colisión de Sonic -------------------------------
 
@@ -74,6 +74,354 @@ static void pathSwapCheck(Obj *o, Player *p)
     p->highPriority = (o->sub & (1 << bitPrio)) != 0;
 }
 
+// ---- colision solida con objetos (SolidObject_cont, SolidObjectTop, MvSonicOnPtfm, RideObject_SetRide) ----------------
+
+typedef struct {
+    int d4;       // 0 nada, 1 empuje lateral, -1 aterrizo encima, -2 golpe por debajo
+    bool side, bottom, top;
+} SolidRes;
+
+static void rideSetRide(World *w, Obj *o, Game *g)
+{
+    Player *p = &g->sonic;
+    if ((p->status & STATUS_ONOBJ) && p->ridingObj)
+        w->objs[p->ridingObj - 1].standing = 0;
+    p->ridingObj = (uint8_t)(1 + (o - w->objs));
+    p->angle = 0;
+    p->yVel = 0;
+    p->groundVel = p->xVel;
+    p->status |= STATUS_ONOBJ;
+    o->standing = 1;
+    if (p->status & STATUS_INAIR) {
+        p->status &= (uint8_t)~STATUS_INAIR;
+        playerTouchFloor(g);
+    }
+}
+
+static void clearPush(Obj *o, Player *p)
+{
+    o->pushing = 0;
+    p->status &= (uint8_t)~STATUS_PUSH;
+}
+
+static void setPlayerX(Player *p, int v) { p->xPos = (int32_t)(((uint32_t)(uint16_t)v << 16) | (p->xPos & 0xFFFF)); }
+static void setPlayerY(Player *p, int v) { p->yPos = (int32_t)(((uint32_t)(uint16_t)v << 16) | (p->yPos & 0xFFFF)); }
+
+// MvSonicOnPtfm: lleva a Sonic con el objeto. d3 = altura, oldX = X del objeto antes de moverse
+static void mvSonicOnPtfm(Obj *o, Player *p, int d3, int oldX)
+{
+    int d0 = (int16_t)(o->y - d3) - p->yRadius;
+    setPlayerY(p, d0);
+    setPlayerX(p, (int16_t)(playerX(p) - (int16_t)(oldX - o->x)));
+}
+
+// Sonic estaba encima: ¿sigue encima? Si no, se cae. Devuelve true si sigue.
+static bool stillStanding(Obj *o, Player *p, int d1)
+{
+    int d0 = (int16_t)(playerX(p) - o->x + d1);
+    if ((p->status & STATUS_INAIR) || d0 < 0 || d0 >= d1 * 2) {
+        p->status &= (uint8_t)~STATUS_ONOBJ;
+        p->status |= STATUS_INAIR;
+        o->standing = 0;
+        return false;
+    }
+    return true;
+}
+
+// SolidObject_cont. d1 = semiancho (+ radio), d2 = semialto en el aire, d3 = semialto en el suelo
+static SolidRes solidCont(World *w, Obj *o, Game *g, int d1, int d2, int d3in)
+{
+    Player *p = &g->sonic;
+    SolidRes r = {0, false, false, false};
+    (void)d3in;
+    int d0 = (int16_t)(playerX(p) - o->x + d1);
+    int d3w = d1 * 2;
+    int d4, d3;
+    if ((uint16_t)d0 > (uint16_t)d3w)
+        goto noContact;
+    d4 = (int8_t)p->defaultYRadius + d2;
+    d3 = (int8_t)p->yRadius;
+    d2 += d3;
+    d3 = ((int16_t)(playerY(p) - o->y) + 4 + d2) & 0xFFF;
+    d4 += d2;
+    if ((unsigned)d3 >= (unsigned)d4)
+        goto noContact;
+    {
+        int d5 = d0, dd1 = d1;
+        if (!((uint16_t)dd1 >= (uint16_t)d0)) {
+            d0 = (int16_t)(d0 - dd1 * 2);
+            d5 = (int16_t)-d0;
+        }
+        dd1 = d3;
+        if (!((uint16_t)d2 >= (uint16_t)d3)) {
+            d3 = (int16_t)(d3 - 4 - d4);
+            dd1 = (int16_t)-d3;
+        }
+        if ((uint16_t)d5 > (uint16_t)dd1 || (uint16_t)dd1 <= 4)
+            goto vertical;
+    horizontal:
+        if (d0 != 0) {
+            bool away = d0 < 0 ? (p->xVel >= 0) : (p->xVel < 0);
+            if (!away) {
+                p->groundVel = 0;
+                p->xVel = 0;
+            }
+        }
+        setPlayerX(p, playerX(p) - d0);
+        r.d4 = 1;
+        r.side = true;
+        if (!(p->status & STATUS_INAIR)) {
+            o->pushing = 1;
+            p->status |= STATUS_PUSH;
+        } else {
+            clearPush(o, p);
+        }
+        return r;
+    vertical:
+        if (d3 < 0) {
+            if (p->status & STATUS_INAIR) {
+                p->groundVel = 0;
+                goto bump;
+            }
+            if (p->yVel == 0) {
+                int ad = d0 < 0 ? -d0 : d0;
+                if (ad < 0x10)
+                    goto horizontal;
+                g->died = true; // Kill_Character: aplastado
+                r.bottom = true;
+                r.d4 = -2;
+                return r;
+            }
+            if (p->yVel > 0)
+                goto bumpFlag;
+            if (d3 >= 0)
+                goto bumpFlag;
+        bump:
+            setPlayerY(p, playerY(p) - d3);
+            p->yVel = 0;
+        bumpFlag:
+            r.bottom = true;
+            r.d4 = -2;
+            return r;
+        }
+        if (d3 < 0x10) {
+            // loc_1E154: aterrizar encima
+            d3 -= 4;
+            int wd = o->widthPx, w2 = wd * 2;
+            int rel = (int16_t)(wd + playerX(p) - o->x);
+            if (rel < 0 || rel >= w2)
+                return r;
+            setPlayerY(p, playerY(p) - 1 - d3);
+            if (p->yVel < 0)
+                return r;
+            rideSetRide(w, o, g);
+            r.top = true;
+            r.d4 = -1;
+            return r;
+        }
+    }
+noContact:
+    if (o->pushing) {
+        if (p->anim != 2 && p->anim != 9) {
+            p->anim = 0;
+            p->prevAnim = 1;
+        }
+        clearPush(o, p);
+    }
+    return r;
+}
+
+// SolidObjectFull2_1P
+static SolidRes solidFull2(World *w, Obj *o, Game *g, int d1, int d2, int d3)
+{
+    if (o->standing)
+        d2 = d1 * 2; // el original sobrescribe d2 aqui y sigue de largo
+    return solidCont(w, o, g, d1, d2, d3);
+}
+
+// SolidObjectFull_1P (con el caso "ya estaba encima")
+static SolidRes solidFull(World *w, Obj *o, Game *g, int d1, int d2, int d3)
+{
+    Player *p = &g->sonic;
+    if (o->standing) {
+        if (stillStanding(o, p, d1))
+            mvSonicOnPtfm(o, p, d3, o->xPrev);
+        return (SolidRes){0, false, false, false};
+    }
+    return solidCont(w, o, g, d1, d2, d3);
+}
+
+// SolidObjectTop_1P: plataforma que solo se pisa por arriba
+static void solidTop(World *w, Obj *o, Game *g, int d1, int d3)
+{
+    Player *p = &g->sonic;
+    if (o->standing) {
+        if (stillStanding(o, p, d1))
+            mvSonicOnPtfm(o, p, d3, o->xPrev);
+        return;
+    }
+    if (p->yVel < 0)
+        return;
+    int d0 = (int16_t)(playerX(p) - o->x + d1);
+    if (d0 < 0 || d0 >= d1 * 2)
+        return;
+    int top = (int16_t)(o->y - d3);
+    int d2 = playerY(p);
+    int dd1 = d2 + (int8_t)p->yRadius + 4;
+    int16_t dist = (int16_t)(top - dd1);
+    if (dist > 0 || dist < -0x10)
+        return;
+    setPlayerY(p, d2 + dist + 3);
+    rideSetRide(w, o, g);
+}
+
+// ---- resortes (Obj_Spring_Up / Obj_Spring_Horizontal) -------------------------------------------------------------
+
+enum { SPR_UP, SPR_HORIZ };
+
+static void springSetPath(Player *p, int sub)
+{
+    int d0 = sub & 0xC;
+    if (d0 == 4) { p->topSolidBit = 0xC; p->lrbSolidBit = 0xD; }
+    if (d0 == 8) { p->topSolidBit = 0xE; p->lrbSolidBit = 0xF; }
+}
+
+static void springLaunchUp(Obj *o, Game *g)
+{
+    Player *p = &g->sonic;
+    o->anim = 1;
+    o->prevAnim = 0;
+    setPlayerY(p, playerY(p) + 8);
+    p->yVel = o->vel;
+    p->status |= STATUS_INAIR;
+    p->status &= (uint8_t)~STATUS_ONOBJ;
+    o->standing = 0;
+    p->ridingObj = 0;
+    p->jumping = 0;
+    p->spinDashFlag = 0;
+    p->anim = 0x10;
+    if (o->sub & 0x80)
+        p->xVel = 0;
+    if (o->sub & 1) {
+        p->groundVel = 1;
+        p->flipAngle = 1;
+        p->anim = 0;
+        p->flipsRemaining = 0;
+        p->flipSpeed = 4;
+        if (!(o->sub & 2))
+            p->flipsRemaining = 1;
+        if (p->status & STATUS_FACING) {
+            p->flipAngle = (uint8_t)-p->flipAngle;
+            p->groundVel = (int16_t)-p->groundVel;
+        }
+    }
+    springSetPath(p, o->sub);
+}
+
+static void springLaunchSide(Obj *o, Game *g)
+{
+    Player *p = &g->sonic;
+    o->anim = 3;
+    o->prevAnim = 0;
+    p->xVel = o->vel;
+    setPlayerX(p, playerX(p) + 8);
+    p->status |= STATUS_FACING;
+    if (!(o->flags & 1)) {
+        p->status &= (uint8_t)~STATUS_FACING;
+        setPlayerX(p, playerX(p) - 16);
+        p->xVel = (int16_t)-p->xVel;
+    }
+    p->moveLock = 0xF;
+    p->groundVel = p->xVel;
+    if (!(p->status & STATUS_ROLL))
+        p->anim = 0;
+    if (o->sub & 0x80)
+        p->yVel = 0;
+    if (o->sub & 1) {
+        p->groundVel = 1;
+        p->flipAngle = 1;
+        p->anim = 0;
+        p->flipsRemaining = 1;
+        p->flipSpeed = 8;
+        if (!(o->sub & 2))
+            p->flipsRemaining = 3;
+        if (p->status & STATUS_FACING) {
+            p->flipAngle = (uint8_t)-p->flipAngle;
+            p->groundVel = (int16_t)-p->groundVel;
+        }
+    }
+    springSetPath(p, o->sub);
+    o->pushing = 0;
+    p->status &= (uint8_t)~STATUS_PUSH;
+    p->doubleJumpFlag = 0;
+}
+
+// Ani_Spring: guion de cada animacion (retardo, cuadros..., destino)
+static void springAnimate(Obj *o, bool horiz)
+{
+    static const uint8_t kAniV[2][12] = {{0xF, 0, 0xFF}, {0, 1, 0, 0, 2, 2, 2, 2, 2, 2, 0xFD, 0}};
+    static const uint8_t kAniH[2][12] = {{0xF, 3, 0xFF}, {0, 4, 3, 3, 5, 5, 5, 5, 5, 5, 0xFD, 2}};
+    int base = horiz ? 2 : 0;
+    if (o->anim != o->prevAnim) {
+        o->prevAnim = o->anim;
+        o->animFrame = 0;
+        o->animTimer = 0;
+    }
+    const uint8_t *s = (horiz ? kAniH : kAniV)[(o->anim - base) & 1];
+    if (o->animTimer-- != 0)
+        return;
+    o->animTimer = s[0];
+    uint8_t f = s[1 + o->animFrame];
+    if (f == 0xFF) { // repetir desde el principio
+        o->animFrame = 0;
+        f = s[1];
+    } else if (f == 0xFD) { // pasar a otra animacion
+        o->anim = s[2 + o->animFrame];
+        o->prevAnim = o->anim;
+        o->animFrame = 0;
+        o->animTimer = 0;
+        return;
+    }
+    o->frame = f;
+    o->animFrame++;
+}
+
+static void springRun(World *w, Obj *o, Game *g, int kind)
+{
+    Player *p = &g->sonic;
+    if (kind == SPR_UP) {
+        SolidRes r = solidFull2(w, o, g, 0x1B, 8, 0x10);
+        (void)r;
+        if (o->standing)
+            springLaunchUp(o, g);
+        springAnimate(o, false);
+    } else {
+        SolidRes r = solidFull2(w, o, g, 0x13, 0xE, 0xF);
+        if (r.side) {
+            int flip = o->flags & 1;
+            if (o->x >= playerX(p))
+                flip ^= 1; // jugador a la izquierda
+            if (!(flip & 1))
+                springLaunchSide(o, g);
+        }
+        // sub_2326C: correr hacia el resorte tambien lo activa
+        if (o->anim != 3) {
+            int x0 = o->x, x1 = o->x + 0x28;
+            if (o->flags & 1) {
+                x1 = o->x;
+                x0 = o->x - 0x28;
+            }
+            int gv = p->groundVel;
+            if (o->flags & 1)
+                gv = -gv;
+            if (!(p->status & STATUS_INAIR) && gv >= 0 && playerX(p) >= x0 && playerX(p) < x1 &&
+                playerY(p) >= o->y - 0x18 && playerY(p) < o->y + 0x18)
+                springLaunchSide(o, g);
+        }
+        springAnimate(o, true);
+    }
+}
+
 // ---- administrador de objetos --------------------------------------------------------------------------------------
 
 static void objectsLoad(World *w, const Game *g)
@@ -117,8 +465,20 @@ static void objectsLoad(World *w, const Game *g)
         o->y = (int16_t)y;
         o->flags = (uint8_t)((lo->y >> 13) & 3);
         w->objLoaded[i] = 1;
+        o->xPrev = o->x;
         if (o->type == OBJ_PATHSWAP)
             pathSwapInit(o, &g->sonic);
+        if (o->type == OBJ_SPRING) {
+            o->vel = (o->sub & 2) ? -0xA00 : -0x1000;
+            if (((o->sub >> 3) & 0xE) == 2) { // horizontal
+                o->aux[0] = 1;
+                o->widthPx = 8;
+                o->anim = 2;
+                o->frame = 3;
+            } else {
+                o->widthPx = 0x10;
+            }
+        }
     }
 }
 
@@ -130,6 +490,7 @@ static void objectsRun(World *w, Game *g)
             continue;
         switch (o->type) {
         case OBJ_PATHSWAP: pathSwapCheck(o, &g->sonic); break;
+        case OBJ_SPRING: springRun(w, o, g, o->aux[0] ? SPR_HORIZ : SPR_UP); break;
         default: break;
         }
     }
@@ -181,11 +542,33 @@ void worldStep(World *w, Game *g)
     }
 }
 
+// dibujo de los objetos cargados
+static int objectsDraw(const World *w, int camX, int camY, DrawCmd *out, int max)
+{
+    int n = 0;
+    for (int i = 0; i < MAX_OBJECTS && n < max; i++) {
+        const Obj *o = &w->objs[i];
+        if (!o->used || o->x < camX - 64 || o->x > camX + 256 + 64 || o->y < camY - 64 || o->y > camY + 192 + 64)
+            continue;
+        DrawCmd c = {o->x, o->y, 0, o->frame, 0, (uint8_t)(o->flags & 1), (uint8_t)((o->flags >> 1) & 1)};
+        switch (o->type) {
+        case OBJ_SPRING:
+            c.set = o->aux[0] ? SET_SPRING_H : SET_SPRING_V;
+            c.frame = (uint8_t)(o->frame + ((o->sub & 2) ? 11 : 0));
+            break;
+        default: continue;
+        }
+        out[n++] = c;
+    }
+    return n;
+}
+
 // CMap_Ring: los 4 cuadros de giro y 4 de destello son las piezas 0..7 del mapeo del anillo
 int worldDraw(const World *w, int camX, int camY, DrawCmd *out, int max)
 {
     const Level *lv = w->lv;
-    int n = 0, cnt = lv->numRings < MAX_RINGS ? lv->numRings : MAX_RINGS;
+    int n = objectsDraw(w, camX, camY, out, max);
+    int cnt = lv->numRings < MAX_RINGS ? lv->numRings : MAX_RINGS;
     for (int i = 0; i < cnt && n < max; i++) {
         int x = lv->rings[i][0], y = lv->rings[i][1];
         if (x < camX - 16)

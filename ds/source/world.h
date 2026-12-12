@@ -12,7 +12,7 @@
 #define MAX_RINGS 512
 
 // Que sprite set usa cada comando de dibujo (main.c los carga en este orden)
-enum { SET_RING, SET_COUNT };
+enum { SET_RING, SET_SPRING_V, SET_SPRING_H, SET_COUNT };
 
 typedef struct {
     int16_t x, y;      // posicion del centro en el mundo
@@ -32,6 +32,12 @@ typedef struct {
     uint8_t routine;
     uint8_t side[2];        // PathSwap: de que lado de la linea estaba Sonic ($34)
     uint8_t standing;       // bit de status del objeto: Sonic esta encima
+    uint8_t pushing;        // bit de status del objeto: Sonic lo empuja de lado
+    uint8_t widthPx;        // width_pixels
+    int16_t xPrev;          // posicion X antes de moverse (para llevar a Sonic encima)
+    int16_t vel;            // velocidad / dato propio del objeto ($30)
+    uint8_t anim, prevAnim, animFrame, animTimer, frame;
+    uint8_t aux[4];         // datos propios de cada objeto
 } Obj;
 
 typedef struct {
