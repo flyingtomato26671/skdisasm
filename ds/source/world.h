@@ -12,7 +12,7 @@
 #define MAX_RINGS 512
 
 // Que sprite set usa cada comando de dibujo (main.c los carga en este orden)
-enum { SET_RING, SET_SPRING_V, SET_SPRING_H, SET_SPIKES_V, SET_SPIKES_H, SET_PLANT, SET_PLATFORM, SET_STARPOST, SET_COLLAPSE,
+enum { SET_RING, SET_SPRING_V, SET_SPRING_H, SET_SPIKES_V, SET_SPIKES_H, SET_PLANT, SET_PLATFORM, SET_STARPOST, SET_COLLAPSE, SET_MONITOR,
        SET_COUNT };
 
 typedef struct {
@@ -48,6 +48,16 @@ typedef struct {
 
 #define MAX_SPILL 32
 #define MAX_FRAGS 48
+#define MAX_ICONS 4
+
+// Icono que sube al romper un monitor y da su premio al llegar arriba (Obj_MonitorContents)
+typedef struct {
+    bool used, given;
+    uint8_t kind, timer;
+    int16_t x;
+    int32_t y;   // 16.16
+    int16_t yVel;
+} Icon;
 
 // Fragmento de una plataforma que se rompe (una pieza del mapeo)
 typedef struct {
@@ -99,6 +109,11 @@ typedef struct {
     uint16_t spillAccum;              // Ring_spill_anim_accum
     uint8_t tick;                     // V_int_run_count
     Frag frag[MAX_FRAGS];
+    Icon icon[MAX_ICONS];
+    uint8_t objBroken[1024];          // monitores ya rotos
+    uint8_t extraFlags;               // Extra_life_flags: bit 1 = 100 anillos, bit 2 = 200
+    uint8_t shield;                   // 0 ninguno, 1 fuego, 2 rayo, 3 burbuja (sin efectos extra todavia)
+    uint16_t shoesTimer, invTimer;    // zapatillas y invencibilidad (cuadros)
     StarBall ball[2];
     Checkpoint cp;
     uint16_t oscBits, oscVal[16], oscVel[16]; // Oscillating_table

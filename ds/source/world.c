@@ -48,12 +48,18 @@ static void giveRing(World *w)
     if (w->ringCount >= 999)
         return;
     w->ringCount++;
-    if (w->ringCount == 100 || w->ringCount == 200)
-        w->lives++; // vida extra a los 100 y 200 anillos
+    // vida extra a los 100 y 200 anillos (Extra_life_flags, una sola vez cada una)
+    if (w->ringCount >= 100 && !(w->extraFlags & 2)) {
+        w->extraFlags |= 2;
+        w->lives++;
+    } else if (w->ringCount >= 200 && !(w->extraFlags & 4)) {
+        w->extraFlags |= 4;
+        w->lives++;
+    }
 }
 
 // Ids de objeto de AIZ1 ("Object pointers - SK Set 1.asm")
-enum { OBJ_PATHSWAP = 2, OBJ_COLLAPSE = 4, OBJ_SPRING = 7, OBJ_SPIKES = 8, OBJ_STARPOST = 0x34, OBJ_PLANT = 0x35,
+enum { OBJ_MONITOR = 1, OBJ_PATHSWAP = 2, OBJ_COLLAPSE = 4, OBJ_SPRING = 7, OBJ_SPIKES = 8, OBJ_STARPOST = 0x34, OBJ_PLANT = 0x35,
        OBJ_PLATFORM = 0x51 };
 
 // ---- PathSwap (Obj_PathSwap): al cruzar la linea cambia la capa de colisión de Sonic -------------------------------
@@ -497,6 +503,115 @@ static void springRun(World *w, Obj *o, Game *g, int kind)
     }
 }
 
+static void hurtPlayer(World *w, Game *g, int srcX);
+
+// ---- monitores (Obj_Monitor) ---------------------------------------------------------------------------------------
+
+static void monitorBreak(World *w, Obj *o, Game *g)
+{
+    Player *p = &g->sonic;
+    p->yVel = (int16_t)-p->yVel;
+    if (o->standing || o->pushing) { // Obj_MonitorBreak: que Sonic no camine en el aire
+        p->status &= (uint8_t)~(STATUS_ONOBJ | STATUS_PUSH);
+        p->status |= STATUS_INAIR;
+        p->ridingObj = 0;
+    }
+    o->standing = o->pushing = 0;
+    o->routine = 2;
+    o->animFrame = 0;
+    o->animTimer = 0;
+    w->objBroken[o->layoutIdx] = 1;
+    for (int i = 0; i < MAX_ICONS; i++)
+        if (!w->icon[i].used) {
+            w->icon[i] = (Icon){true, false, o->sub, 0, o->x, (int32_t)((uint32_t)(uint16_t)o->y << 16), -0x300};
+            break;
+        }
+}
+
+static void monitorRun(World *w, Obj *o, Game *g)
+{
+    Player *p = &g->sonic;
+    if (o->routine == 2) { // rota: cuadros 0, 1, $B
+        static const uint8_t kBroken[3] = {0, 1, 0xB};
+        if (o->animFrame < 2 && o->animTimer-- == 0) {
+            o->animTimer = 2;
+            o->animFrame++;
+        }
+        o->frame = kBroken[o->animFrame];
+        return;
+    }
+    if (o->standing || p->anim != 2)
+        solidFull(w, o, g, 0x19, 0x10, 0x11);
+    // animacion (Ani_Monitor): 0, icono, icono, 1, icono, icono; el tipo 0 solo parpadea 0, 1
+    if (o->animTimer-- == 0) {
+        o->animTimer = 1;
+        o->animFrame = (uint8_t)((o->animFrame + 1) % 6);
+    }
+    int n = o->sub;
+    if (n == 0) {
+        o->frame = (uint8_t)(o->animFrame & 1);
+    } else {
+        int k = o->animFrame % 6;
+        o->frame = (uint8_t)(k == 0 ? 0 : (k == 3 ? 1 : n + 1));
+    }
+    // Touch_Monitor: se rompe si Sonic lo toca rodando (o saltando)
+    if (p->routine == PR_NORMAL && p->anim == 2) {
+        int dx = playerX(p) - o->x, dy = playerY(p) - o->y, h = (int)p->yRadius - 3;
+        if (dx >= -24 && dx <= 24 && dy >= -(h + 16) && dy <= h + 16)
+            monitorBreak(w, o, g);
+    }
+}
+
+// Premios de Monitor_Give_*
+static void iconGive(World *w, Game *g, int kind)
+{
+    Player *p = &g->sonic;
+    switch (kind) {
+    case 1: w->lives++; break;
+    case 3: // 10 anillos
+        for (int i = 0; i < 10; i++)
+            giveRing(w);
+        break;
+    case 4: // zapatillas
+        w->shoesTimer = 20 * 60;
+        p->maxSpeed = 0xC00;
+        p->acceleration = 0x18;
+        p->deceleration = 0x80;
+        break;
+    case 5: case 6: case 7: w->shield = (uint8_t)(kind - 4); break;
+    case 8: w->invTimer = 20 * 60; break;
+    case 9: // Super Sonic: sin esmeraldas solo da los 50 anillos
+        for (int i = 0; i < 50; i++)
+            giveRing(w);
+        break;
+    default: // Eggman (0 y 2)
+        p->yPos -= (int32_t)p->yVel << 8;
+        hurtPlayer(w, g, playerX(p));
+        break;
+    }
+}
+
+static void iconsStep(World *w, Game *g)
+{
+    for (int i = 0; i < MAX_ICONS; i++) {
+        Icon *ic = &w->icon[i];
+        if (!ic->used)
+            continue;
+        if (!ic->given) {
+            if (ic->yVel < 0) {
+                ic->y += (int32_t)ic->yVel << 8;
+                ic->yVel += 0x18;
+            } else {
+                ic->given = true;
+                ic->timer = 29;
+                iconGive(w, g, ic->kind);
+            }
+        } else if (ic->timer-- == 0) {
+            ic->used = false;
+        }
+    }
+}
+
 // ---- plataforma flotante (Obj_FloatingPlatform) ---------------------------------------------------------------------
 
 static void platformRun(World *w, Obj *o, Game *g)
@@ -779,11 +894,15 @@ static void spillRingStep(World *w, SpillRing *r, int idx, Game *g)
 static void hurtPlayer(World *w, Game *g, int srcX)
 {
     Player *p = &g->sonic;
-    if (p->invuln || p->routine != PR_NORMAL)
+    if (p->invuln || p->routine != PR_NORMAL || w->invTimer)
         return;
-    if (w->ringCount > 0) {
+    if (w->shield) { // el escudo absorbe el golpe
+        w->shield = 0;
+        playerHurt(g, srcX);
+    } else if (w->ringCount > 0) {
         spillRings(w, g);
         w->ringCount = 0;
+        w->extraFlags = 0;
         playerHurt(g, srcX);
     } else {
         playerKill(g);
@@ -794,7 +913,7 @@ static void hurtPlayer(World *w, Game *g, int srcX)
 static void spikeHurt(World *w, Obj *o, Game *g)
 {
     Player *p = &g->sonic;
-    if (p->invuln || p->routine != PR_NORMAL)
+    if (p->invuln || p->routine != PR_NORMAL || w->invTimer)
         return;
     p->yPos -= (int32_t)p->yVel << 8; // deshace el ultimo movimiento vertical
     hurtPlayer(w, g, o->x);
@@ -901,6 +1020,10 @@ static void objectsLoad(World *w, const Game *g)
             o->by = o->y;
             o->sub = (uint8_t)((o->sub & 0xF) * 2);
         }
+        if (o->type == OBJ_MONITOR && w->objBroken[i]) {
+            o->routine = 2;
+            o->animFrame = 2;
+        }
         if (o->type == OBJ_PLATFORM) {
             o->widthPx = 0x20; // byte_254FA: AIZ solo usa esta fila
             o->heightPx = 0x14;
@@ -941,6 +1064,7 @@ static void objectsRun(World *w, Game *g)
         case OBJ_PATHSWAP: pathSwapCheck(o, &g->sonic); break;
         case OBJ_SPIKES: spikesRun(w, o, g); break;
         case OBJ_SPRING: springRun(w, o, g, o->aux[0] ? SPR_HORIZ : SPR_UP); break;
+        case OBJ_MONITOR: monitorRun(w, o, g); break;
         case OBJ_PLATFORM: platformRun(w, o, g); break;
         case OBJ_COLLAPSE: collapseRun(w, o, g); break;
         case OBJ_STARPOST: starpostRun(w, o, g); break;
@@ -964,6 +1088,14 @@ void worldStep(World *w, Game *g)
         oscillate(w);
     fragsStep(w, g);
     ballsStep(w);
+    iconsStep(w, g);
+    if (w->shoesTimer && --w->shoesTimer == 0) { // se acabaron las zapatillas
+        g->sonic.maxSpeed = 0x600;
+        g->sonic.acceleration = 0xC;
+        g->sonic.deceleration = 0x80;
+    }
+    if (w->invTimer)
+        w->invTimer--;
     // ChangeRingFrame: el cuadro de giro cambia cada 8 cuadros
     if ((int8_t)(--w->ringsTimer) < 0) {
         w->ringsTimer = 7;
@@ -1041,6 +1173,17 @@ static int objectsDraw(const World *w, int camX, int camY, DrawCmd *out, int max
         case OBJ_STARPOST:
             c.set = SET_STARPOST;
             break;
+        case OBJ_MONITOR: {
+            // caja (cuadro 0, o el $B roto) y encima el icono suelto del cuadro actual
+            c.set = SET_MONITOR;
+            if (o->frame >= 1 && o->frame <= 10 && o->routine == 0) {
+                out[n++] = (DrawCmd){o->x, o->y, SET_MONITOR, (uint8_t)(12 + o->frame - 1), 0, 0, 0, 0};
+                if (n >= max)
+                    return n;
+            }
+            c.frame = o->frame == 0xB ? 11 : 0;
+            break;
+        }
         case OBJ_PLANT: {
             // Parallax del primer plano (loc_2C270..): la posicion se desplaza respecto a la camara de la Mega Drive
             int t = (o->sub >> 4) & 0xF;
@@ -1073,6 +1216,9 @@ int worldDraw(const World *w, int camX, int camY, DrawCmd *out, int max)
 {
     const Level *lv = w->lv;
     int n = objectsDraw(w, camX, camY, out, max);
+    for (int i = 0; i < MAX_ICONS && n < max; i++)
+        if (w->icon[i].used)
+            out[n++] = (DrawCmd){w->icon[i].x, (int16_t)(w->icon[i].y >> 16), SET_MONITOR, (uint8_t)(12 + w->icon[i].kind), 0, 0, 0, 0};
     for (int i = 0; i < MAX_FRAGS && n < max; i++) {
         const Frag *f = &w->frag[i];
         if (f->used)

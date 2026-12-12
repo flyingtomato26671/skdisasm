@@ -69,6 +69,9 @@ CHARACTERS["plant"] = dict(art=[_AIZ + "Nemesis Art/Misc Art 1.nem"], maps=(_AIZ
 CHARACTERS["platform"] = dict(art=[_AIZ + "Nemesis Art/Cork Floor 1.nem"], maps=(_AIZMO + "Map - Floating Platform.asm", "Map_AIZFloatingPlatform_"))
 CHARACTERS["starpost"] = _static("General/Sprites/Enemy Misc/EnemyPtsStarpost.nem",
                                  ("General/Sprites/Starpost/Map - Starpost.asm", "Map_StarPost_"), 8)
+# Monitor: cuadros 0..$B (caja con icono). Los iconos sueltos (primera pieza de los cuadros 1..10) quedan en 12..21
+CHARACTERS["monitor"] = dict(art=["General/Sprites/Monitors/Monitors.nem"],
+                             maps=("General/Sprites/Monitors/Map - Monitor.asm", "Map_Monitor_"), first=list(range(1, 11)), keep=[0, 11] + list(range(12, 22)))
 CHARACTERS["collapse"] = dict(level="aiz1", art=[], split=[2],
                               maps=(_AIZMO + "Map - Collapsing Platform.asm", "Map_AIZCollapsingPlatform_"), tile_offset=1, keep=[0] + list(range(4, 28)))
 
@@ -140,6 +143,8 @@ def load(disasm, spec):
     for sf in spec.get("split", []):
         for pc in list(frames[sf]["pieces"]):
             frames.append(dict(vram=frames[sf]["vram"], pieces=[dict(pc)]))
+    for sf in spec.get("first", []):
+        frames.append(dict(vram=frames[sf]["vram"], pieces=[dict(frames[sf]["pieces"][0])]))
     if "keep" in spec:
         for i, fr in enumerate(frames):
             if i not in spec["keep"]:
