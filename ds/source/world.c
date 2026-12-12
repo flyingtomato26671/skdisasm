@@ -136,6 +136,11 @@ static SolidRes solidCont(World *w, Obj *o, Game *g, int d1, int d2, int d3in)
     Player *p = &g->sonic;
     SolidRes r = {0, false, false, false};
     (void)d3in;
+    if (p->routine >= PR_DEAD) { // muerto: ya no hay colision con objetos (el original sale si routine >= 6)
+        o->standing = 0;
+        o->pushing = 0;
+        return r;
+    }
     int d0 = (int16_t)(playerX(p) - o->x + d1);
     int d3w = d1 * 2;
     int d4, d3;
@@ -354,7 +359,12 @@ static void springLaunchSide(Obj *o, Game *g)
     }
     springSetPath(p, o->sub);
     o->pushing = 0;
-    p->status &= (uint8_t)~STATUS_PUSH;
+    // Sonic sale disparado: ya no esta apoyado en el resorte (si no, la colision con el terreno se ignora)
+    if (o->standing)
+        p->status |= STATUS_INAIR; // estaba encima: cae como en stillStanding
+    o->standing = 0;
+    p->ridingObj = 0;
+    p->status &= (uint8_t)~(STATUS_PUSH | STATUS_ONOBJ);
     p->doubleJumpFlag = 0;
 }
 
