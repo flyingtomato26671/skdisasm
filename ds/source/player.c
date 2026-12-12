@@ -1480,6 +1480,7 @@ void playerKill(Game *g)
         a0->groundVel = 0;
         a0->anim = 0x18;
         a0->invuln = 0;
+        a0->visible = 1; // la muerte nunca parpadea
         a0->ridingObj = 0;
         a0->status &= (uint8_t)~STATUS_ONOBJ;
     }

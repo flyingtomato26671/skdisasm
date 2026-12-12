@@ -39,6 +39,7 @@ LEVELS = {
         layout="Levels/AIZ/Layout/1.bin",
         collision="Levels/AIZ/Collision/1.bin",
         start="Levels/AIZ/Start Location/Sonic/1.bin",
+        anim="AniPLC_AIZ1",
         rings="Levels/AIZ/Ring Pos/1.bin",
         objects="Levels/AIZ/Object Pos/1.bin",
         # LevelSizes: xstart, xend, ystart, yend de la camara (resoluciones de Mega Drive)
@@ -165,6 +166,44 @@ def remap_tiles(lv):
     return bytes(out), blk, remap
 
 
+def export_anim(disasm, out_dir, name, label):
+    """AniPLC_<zona>: tiles animados. .ani: <H n; por script <HBBB dest, entradas, tiles por cuadro, pad;
+    entradas <HB (tile del arte, duracion); <I tamano del arte + el arte (orden DS)."""
+    import re
+    src = open(os.path.join(disasm, "s3.asm"), encoding="latin-1").read().splitlines()
+    i = next(k for k, l in enumerate(src) if l.startswith(label + ":"))
+    scripts = []
+    k = i + 1
+    while not src[k].strip().startswith("zoneanimend"):
+        m = re.match(r"\s*zoneanimdecl\s+(-?\d+),\s*(\w+),\s*(\$?[0-9A-Fa-f]+),\s*(\$?[0-9A-Fa-f]+),\s*(\$?[0-9A-Fa-f]+)", src[k])
+        if m:
+            num = lambda t: int(t[1:], 16) if t.startswith("$") else int(t)
+            dur, art, dest, n, nt = int(m.group(1)), m.group(2), num(m.group(3)), num(m.group(4)), num(m.group(5))
+            entries = []
+            k += 1
+            while not src[k].strip().startswith("even"):
+                bs = [num(x.strip()) for x in src[k].split("dc.b")[1].split(";")[0].split(",")]
+                if dur >= 0:
+                    entries += [(b, dur) for b in bs]
+                else:
+                    entries += [(bs[j], bs[j + 1]) for j in range(0, len(bs), 2)]
+                k += 1
+            assert len(entries) == n, (art, len(entries), n)
+            scripts.append((art, dest, nt, entries))
+        k += 1
+    out = struct.pack("<H", len(scripts))
+    for art, dest, nt, entries in scripts:
+        j = next(q for q, l in enumerate(src) if l.startswith(art + ":"))
+        path = re.search(r'"([^"]+)"', src[j + 1]).group(1)
+        data = read(disasm, path)
+        data = bytes(((b & 0x0F) << 4) | (b >> 4) for b in data)
+        out += struct.pack("<HBBB", dest, len(entries), nt, 0)
+        out += b"".join(struct.pack("<HB", e[0], e[1]) for e in entries)
+        out += bytes(-len(out) % 4)  # el arte debe quedar alineado para el DMA
+        out += struct.pack("<I", len(data)) + data
+    open(os.path.join(out_dir, name + ".ani"), "wb").write(out)
+
+
 def export_ds(lv, out_dir, name):
     os.makedirs(out_dir, exist_ok=True)
     w = lambda ext, data: open(os.path.join(out_dir, name + ext), "wb").write(data)
@@ -257,6 +296,8 @@ def main():
     a = ap.parse_args()
     lv = load_level(a.disasm, LEVELS[a.level])
     export_ds(lv, a.out, a.level)
+    if LEVELS[a.level].get("anim"):
+        export_anim(a.disasm, a.out, a.level, LEVELS[a.level]["anim"])
     export_common(a.disasm, os.path.join(a.out, "..", "common"))
     if a.png:
         render_png(lv, a.png, "fg")

@@ -44,6 +44,17 @@ typedef struct {
     uint8_t heightPx;       // height_pixels
 } Obj;
 
+#define MAX_SPILL 32
+
+// Obj_Bouncing_Ring: anillo que sale disparado al recibir un golpe
+typedef struct {
+    bool used;
+    uint8_t routine;        // 2 = vuela, 6 = destello al recogerlo
+    int32_t x, y;           // 16.16
+    int16_t xVel, yVel;
+    uint8_t frame, timer, sparkle; // cuadro mostrado, temporizador de animacion, indice del destello
+} SpillRing;
+
 typedef struct {
     const Level *lv;
     Obj objs[MAX_OBJECTS];
@@ -53,6 +64,10 @@ typedef struct {
     uint8_t ringsFrame, ringsTimer; // Rings_frame, Rings_frame_timer
     int ringCount;                  // Ring_count
     int lives;                      // Life_count
+    SpillRing spill[MAX_SPILL];
+    uint8_t spillCounter, spillFrame; // Ring_spill_anim_counter / _frame
+    uint16_t spillAccum;              // Ring_spill_anim_accum
+    uint8_t tick;                     // V_int_run_count
 } World;
 
 void worldInit(World *w, const Level *lv);

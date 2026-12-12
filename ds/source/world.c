@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "collision.h"
+
 void worldInit(World *w, const Level *lv)
 {
     memset(w, 0, sizeof(*w));
@@ -424,6 +426,95 @@ static void springRun(World *w, Obj *o, Game *g, int kind)
 
 // ---- golpes ------------------------------------------------------------------------------------------------------
 
+// Obj_Bouncing_Ring (init): hasta 32 anillos salen en circulos de angulo creciente, en pares simetricos
+static void spillRings(World *w, const Game *g)
+{
+    const Player *p = &g->sonic;
+    int n = w->ringCount > MAX_SPILL ? MAX_SPILL : w->ringCount;
+    uint16_t d4 = 0x288;
+    int16_t d2 = 0, d3 = 0;
+    memset(w->spill, 0, sizeof(w->spill));
+    for (int i = 0; i < n; i++) {
+        if ((int16_t)d4 >= 0) {
+            int16_t s, c;
+            getSineCosine((uint8_t)d4, &s, &c);
+            int sh = d4 >> 8;
+            d2 = (int16_t)((uint16_t)s << sh);
+            d3 = (int16_t)((uint16_t)c << sh);
+            uint16_t lo = (uint16_t)((d4 & 0xFF) + 0x10);
+            d4 = (uint16_t)((d4 & 0xFF00) | (lo & 0xFF));
+            if (lo > 0xFF) {
+                bool borrow = d4 < 0x80;
+                d4 = (uint16_t)(d4 - 0x80);
+                if (borrow)
+                    d4 = 0x288;
+            }
+        }
+        SpillRing *r = &w->spill[i];
+        r->used = true;
+        r->routine = 2;
+        r->x = (int32_t)((uint32_t)(uint16_t)playerX(p) << 16);
+        r->y = (int32_t)((uint32_t)(uint16_t)playerY(p) << 16);
+        r->xVel = d2;
+        r->yVel = d3;
+        d2 = (int16_t)-d2;
+        d4 = (uint16_t)-(int16_t)d4;
+    }
+    w->spillCounter = 0xFF;
+}
+
+// Un cuadro de un anillo disparado (loc_1A75C)
+static void spillRingStep(World *w, SpillRing *r, int idx, Game *g)
+{
+    if (r->routine == 6) { // Ani_RingSparkle: 5, 4,5,6,7, fin
+        if (r->timer-- == 0) {
+            r->timer = 5;
+            if (++r->sparkle > 3) {
+                r->used = false;
+                return;
+            }
+            r->frame = (uint8_t)(4 + r->sparkle);
+        }
+        return;
+    }
+    r->frame = w->spillFrame;
+    r->x += (int32_t)r->xVel << 8;
+    r->y += (int32_t)r->yVel << 8;
+    r->yVel += 0x18;
+    int ry = (int16_t)(r->y >> 16), rx = (int16_t)(r->x >> 16);
+    const Camera *cam = &g->cam;
+    if (r->yVel >= 0) {
+        if (((w->tick + idx) & 7) == 0) {
+            if (rx >= cam->x - 32 && rx < cam->x + 288 && ry >= cam->y - 16 && ry < cam->y + 208) { // en pantalla (MD)
+                g_col.collisionAddr = g_col.level->colPrimary;
+                int16_t d1 = findFloor((uint16_t)(ry + 8), (uint16_t)rx, 0x10, 0, 0xC, &g_col.primaryAngle);
+                if (d1 < 0) {
+                    r->y += (int32_t)d1 << 16;
+                    r->yVel = (int16_t)-(r->yVel - (r->yVel >> 2));
+                }
+            }
+            if (w->spillCounter == 0 || ry > cam->mdMaxY + 0xE0) {
+                r->used = false;
+                return;
+            }
+        }
+    }
+    // Touch_Process: caja de 6 px contra la de Sonic (solo si esta en control normal)
+    const Player *p = &g->sonic;
+    if (p->routine == PR_NORMAL) {
+        int h = (int)p->yRadius - 3;
+        int dx = rx - playerX(p), dy = ry - playerY(p);
+        if (dx >= -14 && dx <= 14 && dy >= -(h + 6) && dy <= h + 6) {
+            r->routine = 6;
+            r->timer = 0;
+            r->sparkle = 0;
+            r->frame = 4;
+            r->timer = 5;
+            giveRing(w);
+        }
+    }
+}
+
 // HurtCharacter: con anillos los pierde y rebota; sin ellos muere
 static void hurtPlayer(World *w, Game *g, int srcX)
 {
@@ -431,6 +522,7 @@ static void hurtPlayer(World *w, Game *g, int srcX)
     if (p->invuln || p->routine != PR_NORMAL)
         return;
     if (w->ringCount > 0) {
+        spillRings(w, g);
         w->ringCount = 0;
         playerHurt(g, srcX);
     } else {
@@ -588,11 +680,20 @@ void worldStep(World *w, Game *g)
     const Level *lv = w->lv;
     objectsLoad(w, g);
     objectsRun(w, g);
+    w->tick++;
     // ChangeRingFrame: el cuadro de giro cambia cada 8 cuadros
     if ((int8_t)(--w->ringsTimer) < 0) {
         w->ringsTimer = 7;
         w->ringsFrame = (w->ringsFrame + 1) & 3;
     }
+    if (w->spillCounter) { // giro de los anillos disparados
+        w->spillAccum = (uint16_t)(w->spillAccum + w->spillCounter);
+        w->spillFrame = (uint8_t)(((w->spillAccum << 7) | (w->spillAccum >> 9)) & 3);
+        w->spillCounter--;
+    }
+    for (int i = 0; i < MAX_SPILL; i++)
+        if (w->spill[i].used)
+            spillRingStep(w, &w->spill[i], i, g);
     // sub_E994: avance del destello de los anillos recogidos
     int n = lv->numRings < MAX_RINGS ? lv->numRings : MAX_RINGS;
     for (int i = 0; i < n; i++) {
@@ -653,6 +754,15 @@ int worldDraw(const World *w, int camX, int camY, DrawCmd *out, int max)
 {
     const Level *lv = w->lv;
     int n = objectsDraw(w, camX, camY, out, max);
+    for (int i = 0; i < MAX_SPILL && n < max; i++) {
+        const SpillRing *r = &w->spill[i];
+        if (!r->used)
+            continue;
+        int x = (int16_t)(r->x >> 16), y = (int16_t)(r->y >> 16);
+        if (x < camX - 16 || x > camX + 256 + 16 || y < camY - 16 || y > camY + 192 + 16)
+            continue;
+        out[n++] = (DrawCmd){(int16_t)x, (int16_t)y, SET_RING, r->frame, 1, 0, 0};
+    }
     int cnt = lv->numRings < MAX_RINGS ? lv->numRings : MAX_RINGS;
     for (int i = 0; i < cnt && n < max; i++) {
         int x = lv->rings[i][0], y = lv->rings[i][1];

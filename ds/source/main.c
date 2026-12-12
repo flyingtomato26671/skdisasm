@@ -133,6 +133,7 @@ int main(void)
     uint32_t tk = 0, tkMax = 0;
     cpuStartTiming(0);
 
+    int fadeIn = 0;
     while (1) {
         uint32_t t0 = cpuGetTiming();
         scanKeys();
@@ -152,7 +153,16 @@ int main(void)
             debugCam = !debugCam;
             camX = game.cam.x; camY = game.cam.y;
         }
-        if (game.restart) { // termino la animacion de muerte: reiniciar el nivel y perder una vida
+        if (fadeIn > 0) { // aparece desde negro tras reiniciar
+            fadeIn--;
+            setBrightness(3, -fadeIn);
+        }
+        if (game.restart) { // termino la animacion de muerte: se funde a negro, se reinicia el nivel y se pierde una vida
+            for (int i = 1; i <= 16; i++) {
+                swiWaitForVBlank();
+                setBrightness(3, -i);
+            }
+            fadeIn = 16;
             int lives = world.lives - 1;
             gameInit(&game, &s_level);
             worldInit(&world, &s_level);
@@ -184,8 +194,8 @@ int main(void)
         n = !game.sonic.visible ? 0 : spriteBuild(&s_sonic, frame, playerX(&game.sonic) - camX, playerY(&game.sonic) - camY, mirror, vflip,
                         SONIC_TILE, hw, MAX_HW_SPRITES);
         // objetos: se dibujan despues de Sonic (indice de OAM mayor = mas atras)
-        DrawCmd cmds[64];
-        int nc = worldDraw(&world, camX, camY, cmds, 64);
+        DrawCmd cmds[96];
+        int nc = worldDraw(&world, camX, camY, cmds, 96);
         for (int i = 0; i < nc; i++) {
             const DrawCmd *c = &cmds[i];
             const SpriteSet *set = &s_sets[c->set];
@@ -234,7 +244,14 @@ int main(void)
         printf("abajo+A: spindash  B: tambien salta\n");
         printf("X: reiniciar  SELECT: camara libre\n");
 
+        AnimUpdate anim[MAX_ANIM];
+        int numAnim = game.cam.resizeRoutine ? levelAnimStep(&s_level, anim) : 0; // los tiles animados empiezan tras la intro
+
         swiWaitForVBlank(); // lo que toca VRAM y registros va justo despues
+        for (int i = 0; i < numAnim; i++) {
+            DC_FlushRange(anim[i].src, anim[i].bytes);
+            dmaCopy(anim[i].src, BG_TILE_RAM(TILES_BASE) + anim[i].dest * 16, anim[i].bytes);
+        }
         if (frame != shownFrame) {
             // como el DPLC del original: solo se copian los tiles del cuadro nuevo
             int nt;

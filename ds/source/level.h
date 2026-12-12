@@ -15,6 +15,25 @@ typedef struct {
     uint8_t id, sub; // id (indice en la tabla de objetos de S3K) y subtipo
 } LevelObj;
 
+// Tiles animados (AniPLC): cada guion recarga unos tiles del fondo con el cuadro que toca
+#define MAX_ANIM 6
+#define MAX_ANIM_FRAMES 16
+typedef struct {
+    uint16_t dest;                 // primer tile de VRAM
+    uint8_t n, tiles;              // cuadros y tiles por cuadro
+    uint16_t off[MAX_ANIM_FRAMES]; // tile del arte de cada cuadro
+    uint8_t dur[MAX_ANIM_FRAMES];  // duracion de cada cuadro
+    const uint8_t *art;            // arte ya en formato DS
+    uint32_t artSize;
+    uint8_t timer, frame;
+} AnimTile;
+
+typedef struct {
+    uint16_t dest;
+    const uint8_t *src;
+    uint32_t bytes;
+} AnimUpdate;
+
 typedef struct {
     uint16_t w[2], h[2];     // ancho y alto de cada capa en chunks de 128x128
     uint8_t *layout[2];      // id de chunk por posicion, w*h bytes
@@ -27,6 +46,9 @@ typedef struct {
     uint16_t palette[64];    // BGR555
     uint16_t startX, startY; // posicion inicial de Sonic
     uint16_t camMinX, camMaxX, camMinY, camMaxY; // LevelSizes (en la Mega Drive)
+    uint8_t numAnim;
+    AnimTile anim[MAX_ANIM];
+    uint8_t *animData;
     uint16_t numRings;
     uint16_t (*rings)[2];    // x, y de cada anillo, ordenados por x
     uint16_t numObjs;
@@ -50,5 +72,8 @@ void levelDrawWindow(const Level *lv, int layer, uint16_t *map64, int camX, int 
 // Igual que levelDrawWindow pero para una sola fila de tiles (ty) y las columnas tx0..tx1 (maximo 64).
 // Sirve para el fondo con deformacion: cada franja del fondo tiene su propio scroll horizontal.
 void levelDrawRow(const Level *lv, int layer, uint16_t *map64, int ty, int tx0, int tx1);
+
+// AnimateTiles_DoAniPLC: avanza los guiones y devuelve las copias a VRAM que toca hacer este cuadro
+int levelAnimStep(Level *lv, AnimUpdate out[MAX_ANIM]);
 
 #endif

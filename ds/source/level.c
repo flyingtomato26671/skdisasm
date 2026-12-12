@@ -32,6 +32,12 @@ static void *readFile(const char *dir, const char *name, const char *ext, size_t
 }
 
 // Los archivos son little-endian, igual que el ARM de la DS y que una PC x86/ARM, asi que se leen directo.
+static void *readFileOpt(const char *dir, const char *name, const char *ext, size_t *size)
+{
+    char e[64];
+    return readFile(dir, name, ext, size, e, sizeof(e));
+}
+
 bool levelLoad(Level *lv, const char *dir, const char *name, char *err, size_t errSize)
 {
     memset(lv, 0, sizeof(*lv));
@@ -98,6 +104,35 @@ bool levelLoad(Level *lv, const char *dir, const char *name, char *err, size_t e
     memcpy(lv->colSecondary, col + sizeof(lv->colPrimary), sizeof(lv->colSecondary));
     free(col);
 
+    // tiles animados (opcional)
+    size_t an = 0;
+    uint8_t *ani = readFileOpt(dir, name, "ani", &an);
+    if (ani) {
+        lv->animData = ani;
+        uint16_t ns;
+        memcpy(&ns, ani, 2);
+        const uint8_t *p = ani + 2;
+        for (int i = 0; i < ns && i < MAX_ANIM; i++) {
+            AnimTile *a = &lv->anim[i];
+            memcpy(&a->dest, p, 2);
+            a->n = p[2];
+            a->tiles = p[3];
+            p += 5;
+            for (int k = 0; k < a->n && k < MAX_ANIM_FRAMES; k++, p += 3) {
+                memcpy(&a->off[k], p, 2);
+                a->dur[k] = p[2];
+            }
+            p = ani + (((size_t)(p - ani) + 3) & ~(size_t)3);
+            uint32_t sz;
+            memcpy(&sz, p, 4);
+            p += 4;
+            a->art = p;
+            a->artSize = sz;
+            p += sz;
+            lv->numAnim++;
+        }
+    }
+
     uint16_t *rng = readFile(dir, name, "rng", &n, err, errSize);
     if (!rng)
         goto fail;
@@ -144,6 +179,7 @@ void levelFree(Level *lv)
     free(lv->chunks);
     free(lv->blocks);
     free(lv->tiles);
+    free(lv->animData);
     free(lv->rings);
     free(lv->objs);
     memset(lv, 0, sizeof(*lv));
@@ -201,4 +237,24 @@ void levelDrawRow(const Level *lv, int layer, uint16_t *map64, int ty, int tx0, 
         int idx = ((mx >> 5) + (my >> 5) * 2) * 1024 + (my & 31) * 32 + (mx & 31);
         map64[idx] = levelTile(lv, layer, tx, ty);
     }
+}
+
+int levelAnimStep(Level *lv, AnimUpdate out[MAX_ANIM])
+{
+    int n = 0;
+    for (int i = 0; i < lv->numAnim; i++) {
+        AnimTile *a = &lv->anim[i];
+        if (a->timer-- != 0)
+            continue;
+        int f = a->frame;
+        if (f >= a->n)
+            f = 0;
+        a->frame = (uint8_t)(f + 1);
+        a->timer = a->dur[f];
+        uint32_t off = (uint32_t)a->off[f] * 32, bytes = (uint32_t)a->tiles * 32;
+        if (off + bytes > a->artSize)
+            continue;
+        out[n++] = (AnimUpdate){a->dest, a->art + off, bytes};
+    }
+    return n;
 }

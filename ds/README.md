@@ -81,3 +81,10 @@ Vuelve a generar los datos (cambió `.sta` y hay archivos nuevos de colisión): 
 
 Cruceta = mover/agacharse/mirar arriba, A o B = saltar, abajo + salto = spindash, X = reiniciar, SELECT = cámara libre.
 Prueba en PC: `cc -O2 -Isource -o test_player tools/test_player.c source/player.c source/collision.c source/level.c source/sprite.c && ./test_player nitrofs`
+
+## Paso 5 (en curso): nivel completo
+
+Hecho: anillos, fondo con deformacion, camara dinamica (AIZ1_Resize), loops (PathSwap), resortes, pinchos,
+golpes con anillos esparcidos (Obj_Bouncing_Ring), muerte con caida y fundido a negro, y tiles animados (AniPLC).
+Despues de actualizar, regenera los datos (`py tools\s3k_level.py` genera tambien `aiz1.ani`) y recompila.
+Falta: monitores, checkpoint, plataformas, plantas de primer plano, enemigos, jefe, HUD y menus.
