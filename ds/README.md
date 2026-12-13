@@ -88,4 +88,6 @@ Hecho: anillos, fondo con deformacion, camara dinamica (AIZ1_Resize), loops (Pat
 golpes con anillos esparcidos (Obj_Bouncing_Ring), muerte con caida y fundido a negro, y tiles animados (AniPLC).
 Despues de actualizar, regenera los datos (`py tools\s3k_level.py` genera tambien `aiz1.ani`) y recompila.
 Tambien: poste de control (la muerte reaparece ahi), plataformas flotantes, plataformas que se rompen y plantas de
-primer plano con parallax. Falta: monitores, enemigos, jefe, HUD y menus, bonus de estrellas del poste (20+ anillos).
+primer plano con parallax. Falta:  enemigos, jefe, HUD y menus, bonus de estrellas del poste (20+ anillos).
+
+- Enredaderas gigantes de AIZ1 (se balancean con `AIZ_vine_angle`, Sonic se agarra del asa y salta con A/B/C). Pendiente: la enredadera pequena (id 6).

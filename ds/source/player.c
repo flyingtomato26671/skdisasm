@@ -1536,6 +1536,7 @@ void playerKill(Game *g)
     s_g = g;
     a0 = &g->sonic;
     if (a0->routine != PR_DEAD && a0->routine != PR_RESTART) {
+        a0->objectControl = 0;
         a0->routine = PR_DEAD;
         Player_TouchFloor();
         a0->status |= STATUS_INAIR;
@@ -1637,16 +1638,21 @@ void gameStep(Game *g, const SpriteSet *spr, uint8_t held)
     } else {
     // Sonic_Control
     Sonic_Water();
-    switch (a0->status & (STATUS_INAIR | STATUS_ROLL)) {
-    case 0: Sonic_MdNormal(); break;
-    case STATUS_INAIR: Sonic_MdAir(); break;
-    case STATUS_ROLL: Sonic_MdRoll(); break;
-    default: Sonic_MdAir(); break; // Sonic_MdJump
+    if (a0->objectControl & 1) {
+        a0->doubleJumpFlag = 0; // un objeto lo lleva (enredadera...): no hay control ni colision con el suelo
+    } else {
+        switch (a0->status & (STATUS_INAIR | STATUS_ROLL)) {
+        case 0: Sonic_MdNormal(); break;
+        case STATUS_INAIR: Sonic_MdAir(); break;
+        case STATUS_ROLL: Sonic_MdRoll(); break;
+        default: Sonic_MdAir(); break; // Sonic_MdJump
+        }
     }
     Sonic_RecordPos();
     a0->nextTilt = g_col.primaryAngle;
     a0->tilt = g_col.secondaryAngle;
-    Animate_Sonic(spr);
+    if (!(a0->objectControl & 2))
+        Animate_Sonic(spr);
     // Sonic_Display: parpadeo mientras dura la invulnerabilidad
     if (a0->invuln) {
         uint8_t d0 = a0->invuln--;

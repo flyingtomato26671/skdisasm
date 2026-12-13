@@ -51,6 +51,7 @@ typedef struct {
     uint8_t anim, prevAnim, animFrame;
     int8_t animFrameTimer;
     uint8_t mappingFrame;
+    uint8_t objectControl;       // object_control: bit 0 = un objeto lo controla (sin Sonic_Control), bit 1 = tampoco se anima
     uint8_t renderFlags;         // bit 0 = espejo, bit 1 = volteado vertical
     uint8_t airLeft, airTimer;   // aire bajo el agua: segundos restantes y cuadros del segundo en curso
     uint16_t moveLock;           // move_lock

@@ -59,7 +59,7 @@ static void giveRing(World *w)
 }
 
 // Ids de objeto de AIZ1 ("Object pointers - SK Set 1.asm")
-enum { OBJ_MONITOR = 1, OBJ_PATHSWAP = 2, OBJ_COLLAPSE = 4, OBJ_SPRING = 7, OBJ_SPIKES = 8, OBJ_TWISTED = 0xE, OBJ_ROCK = 5, OBJ_CORK = 0x2A, OBJ_INVISIBLE = 0x28, OBJ_STARPOST = 0x34, OBJ_PLANT = 0x35,
+enum { OBJ_MONITOR = 1, OBJ_PATHSWAP = 2, OBJ_GVINE = 0xC, OBJ_COLLAPSE = 4, OBJ_SPRING = 7, OBJ_SPIKES = 8, OBJ_TWISTED = 0xE, OBJ_ROCK = 5, OBJ_CORK = 0x2A, OBJ_INVISIBLE = 0x28, OBJ_STARPOST = 0x34, OBJ_PLANT = 0x35,
        OBJ_PLATFORM = 0x51 };
 
 // ---- PathSwap (Obj_PathSwap): al cruzar la linea cambia la capa de colisión de Sonic -------------------------------
@@ -1216,6 +1216,11 @@ static void objectsLoad(World *w, const Game *g)
             o->widthPx = kDim[fr > 5 ? 5 : fr][0];
             o->heightPx = kDim[fr > 5 ? 5 : fr][1];
         }
+        if (o->type == OBJ_GVINE) {
+            int n = o->sub & 0xF;
+            o->hx = o->bx = o->x; // $42/$44: posicion anterior del asa (se usa al soltarse)
+            o->hy = o->by = (int16_t)(o->y + 0x10 * n);
+        }
         if (o->type == OBJ_PLATFORM) {
             o->widthPx = 0x20; // byte_254FA: AIZ solo usa esta fila
             o->heightPx = 0x14;
@@ -1246,6 +1251,95 @@ static void objectsLoad(World *w, const Game *g)
     }
 }
 
+// ---- enredadera gigante (Obj_AIZGiantRideVine): base, un segmento que se balancea y una cadena que termina en el asa ----
+
+typedef struct {
+    int16_t x, y;
+    uint16_t ang;   // angle del segmento (word); el byte alto es el angulo real
+} VineSeg;
+
+// calcula todos los segmentos (0 = el que se balancea en la base, n = el asa); devuelve n
+static int vineChain(const World *w, const Obj *o, VineSeg *s)
+{
+    int n = o->sub & 0xF;
+    int16_t sn, cs;
+    getSineCosine((uint8_t)((w->vineAngle >> 8) + (o->sub & 0xF0)), &sn, &cs);
+    int16_t a = (int16_t)(sn * 0x2C);
+    int16_t step = (int16_t)(a >> 3);
+    s[0] = (VineSeg){o->x, o->y, (uint16_t)a};
+    for (int k = 1; k <= n; k++) {
+        getSineCosine((uint8_t)(((s[k - 1].ang >> 8) + 4) & 0xF8), &sn, &cs);
+        s[k].x = (int16_t)(s[k - 1].x + ((8 - sn) >> 4));
+        s[k].y = (int16_t)(s[k - 1].y + ((cs + 8) >> 4));
+        s[k].ang = (uint16_t)(s[k - 1].ang + step);
+    }
+    return n;
+}
+
+static void vineRun(Obj *o, Game *g, const World *w)
+{
+    static const uint8_t kHang[16] = {0x91, 0x91, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x92, 0x92, 0x92, 0x92, 0x92, 0x92, 0x91, 0x91};
+    VineSeg s[16];
+    int n = vineChain(w, o, s);
+    if (n < 1)
+        return;
+    Player *p = &g->sonic;
+    int16_t ox = o->hx, oy = o->hy;
+    int16_t hx = s[n].x, hy = s[n].y;
+    o->hx = hx;
+    o->hy = hy;
+    if (hx != ox) o->bx = ox;
+    if (hy != oy) o->by = oy;
+    // aux[0]: Sonic esta agarrado ($32), aux[1]: cuadros de espera despues de soltarse ($34)
+    if (o->aux[0]) {
+        if (p->routine != PR_NORMAL) { // herido o muerto: lo suelta sin impulso
+            p->objectControl = 0;
+            o->aux[0] = 0;
+            o->aux[1] = 0x3C;
+            return;
+        }
+        if (g->held & BTN_ABC) { // salto desde la enredadera: lleva la velocidad del asa
+            p->objectControl = 0;
+            o->aux[0] = 0;
+            p->xVel = (int16_t)((int16_t)(hx - o->bx) * 128);
+            p->yVel = (int16_t)((int16_t)(hy - o->by) * 128);
+            o->aux[1] = 0x3C;
+            if (g->held & BTN_LEFT) p->xVel = -0x200;
+            if (g->held & BTN_RIGHT) p->xVel = 0x200;
+            p->yVel = (int16_t)(p->yVel - 0x380);
+            p->status |= STATUS_INAIR | STATUS_ROLL;
+            p->jumping = 1;
+            p->yRadius = 0xE;
+            p->xRadius = 7;
+            p->anim = 2;
+            return;
+        }
+        // Sonic cuelga del asa; el cuadro depende del angulo del segmento anterior
+        uint8_t d0 = (uint8_t)(s[n - 1].ang >> 8);
+        if (p->status & STATUS_FACING)
+            d0 = (uint8_t)-d0;
+        d0 = (uint8_t)(d0 + 8);
+        p->mappingFrame = kHang[d0 >> 4];
+        p->xPos = (int32_t)hx << 16 | (p->xPos & 0xFFFF);
+        p->yPos = (int32_t)(hy + 0x14) << 16 | (p->yPos & 0xFFFF);
+        p->renderFlags = (uint8_t)((p->renderFlags & 0xFC) | (p->status & 1));
+        return;
+    }
+    if (o->aux[1] && --o->aux[1] != 0)
+        return;
+    uint16_t dx = (uint16_t)(playerX(p) - hx + 0x10), dy = (uint16_t)(playerY(p) - hy);
+    if (dx < 0x20 && dy < 0x18 && p->objectControl == 0 && p->routine == PR_NORMAL) {
+        p->xVel = p->yVel = p->groundVel = 0;
+        p->xPos = (int32_t)hx << 16;
+        p->yPos = (int32_t)(hy + 0x14) << 16;
+        p->anim = 0x14;
+        p->spinDashFlag = 0;
+        p->objectControl = 3;
+        p->renderFlags &= (uint8_t)~2;
+        o->aux[0] = 1;
+    }
+}
+
 static void objectsRun(World *w, Game *g)
 {
     for (int i = 0; i < MAX_OBJECTS; i++) {
@@ -1260,6 +1354,7 @@ static void objectsRun(World *w, Game *g)
         case OBJ_INVISIBLE: invisibleRun(w, o, g); break;
         case OBJ_ROCK: rockRun(w, o, g); break;
         case OBJ_TWISTED: twistedRun(o, g); break;
+        case OBJ_GVINE: vineRun(o, g, w); break;
         case OBJ_CORK: if (o->sub) corkRun(w, o, g); break;
         case OBJ_PLATFORM: platformRun(w, o, g); break;
         case OBJ_COLLAPSE: collapseRun(w, o, g); break;
@@ -1280,8 +1375,10 @@ void worldStep(World *w, Game *g)
     objectsLoad(w, g);
     objectsRun(w, g);
     w->tick++;
-    if (g->sonic.routine < PR_DEAD)
+    if (g->sonic.routine < PR_DEAD) {
         oscillate(w);
+        w->vineAngle = (uint16_t)(w->vineAngle + 0x180);
+    }
     fragsStep(w, g);
     ballsStep(w);
     iconsStep(w, g);
@@ -1345,7 +1442,7 @@ static int objectsDraw(const World *w, int camX, int camY, DrawCmd *out, int max
         const Obj *o = &w->objs[i];
         if (!o->used)
             continue;
-        if (o->type != OBJ_PLANT && (o->x < camX - 64 || o->x > camX + 256 + 64 || o->y < camY - 64 || o->y > camY + 192 + 64))
+        if (o->type != OBJ_PLANT && o->type != OBJ_GVINE && (o->x < camX - 64 || o->x > camX + 256 + 64 || o->y < camY - 64 || o->y > camY + 192 + 64))
             continue;
         DrawCmd c = {o->x, o->y, 0, o->frame, 0, (uint8_t)(o->flags & 1), (uint8_t)((o->flags >> 1) & 1), 0};
         switch (o->type) {
@@ -1368,6 +1465,18 @@ static int objectsDraw(const World *w, int camX, int camY, DrawCmd *out, int max
             for (int k = 0; k < COLLAPSE_PIECES && n < max; k++)
                 out[n++] = (DrawCmd){o->x, o->y, SET_COLLAPSE, (uint8_t)(COLLAPSE_FRAG_FRAME + k), 2, (uint8_t)(o->flags & 1), 0, 0};
             continue;
+        case OBJ_GVINE: {
+            VineSeg s[16];
+            int cnt = vineChain(w, o, s);
+            out[n++] = (DrawCmd){o->x, o->y, SET_VINE, 0x21, 0, 0, 0, 0};
+            for (int k = 0; k <= cnt && n < max; k++) {
+                if (s[k].x < camX - 32 || s[k].x > camX + 256 + 32 || s[k].y < camY - 32 || s[k].y > camY + 192 + 32)
+                    continue;
+                uint8_t fr = k == cnt ? 0x20 : (uint8_t)(((s[k].ang >> 8) + 4) & 0xFF) >> 3;
+                out[n++] = (DrawCmd){s[k].x, s[k].y, SET_VINE, fr, 0, 0, 0, 0};
+            }
+            continue;
+        }
         case OBJ_STARPOST:
             c.set = SET_STARPOST;
             break;

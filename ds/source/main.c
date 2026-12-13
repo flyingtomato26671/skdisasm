@@ -31,7 +31,7 @@ static Level s_level;
 static SpriteSet s_sonic;
 static Deform s_deform;
 static SpriteSet s_sets[SET_COUNT]; // sprites de objetos con arte fijo (todo residente en VRAM)
-static const char *const kSetNames[SET_COUNT] = {"ring", "spring_v", "spring_h", "spikes_v", "spikes_h", "plant", "platform", "starpost", "collapse", "monitor", "rock", "cork"};
+static const char *const kSetNames[SET_COUNT] = {"ring", "spring_v", "spring_h", "spikes_v", "spikes_h", "plant", "platform", "starpost", "collapse", "monitor", "rock", "cork", "vine"};
 #define OBJ_TILES 64 // primer tile de VRAM para objetos (0..63 son de Sonic)
 static volatile uint16_t s_hofs[DEFORM_LINES]; // scroll X del fondo por linea, lo lee la interrupcion de HBlank
 

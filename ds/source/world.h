@@ -12,7 +12,7 @@
 #define MAX_RINGS 512
 
 // Que sprite set usa cada comando de dibujo (main.c los carga en este orden)
-enum { SET_RING, SET_SPRING_V, SET_SPRING_H, SET_SPIKES_V, SET_SPIKES_H, SET_PLANT, SET_PLATFORM, SET_STARPOST, SET_COLLAPSE, SET_MONITOR, SET_ROCK, SET_CORK,
+enum { SET_RING, SET_SPRING_V, SET_SPRING_H, SET_SPIKES_V, SET_SPIKES_H, SET_PLANT, SET_PLATFORM, SET_STARPOST, SET_COLLAPSE, SET_MONITOR, SET_ROCK, SET_CORK, SET_VINE,
        SET_COUNT };
 
 typedef struct {
@@ -44,6 +44,7 @@ typedef struct {
     uint16_t off;           // desplazamiento ($34)
     uint8_t wait, retract;  // $38 (espera) y $36 (volviendo)
     uint8_t heightPx;       // height_pixels
+    int16_t hx, hy;         // enredadera: posicion del asa en el cuadro anterior
 } Obj;
 
 #define MAX_SPILL 32
@@ -119,6 +120,7 @@ typedef struct {
     uint8_t spillCounter, spillFrame; // Ring_spill_anim_counter / _frame
     uint16_t spillAccum;              // Ring_spill_anim_accum
     uint8_t tick;                     // V_int_run_count
+    uint16_t vineAngle;               // AIZ_vine_angle: las enredaderas gigantes se balancean con este angulo
     Frag frag[MAX_FRAGS];
     Icon icon[MAX_ICONS];
     Debris debris[MAX_DEBRIS];
