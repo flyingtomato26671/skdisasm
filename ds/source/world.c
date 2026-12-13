@@ -59,7 +59,7 @@ static void giveRing(World *w)
 }
 
 // Ids de objeto de AIZ1 ("Object pointers - SK Set 1.asm")
-enum { OBJ_MONITOR = 1, OBJ_PATHSWAP = 2, OBJ_COLLAPSE = 4, OBJ_SPRING = 7, OBJ_SPIKES = 8, OBJ_ROCK = 5, OBJ_CORK = 0x2A, OBJ_INVISIBLE = 0x28, OBJ_STARPOST = 0x34, OBJ_PLANT = 0x35,
+enum { OBJ_MONITOR = 1, OBJ_PATHSWAP = 2, OBJ_COLLAPSE = 4, OBJ_SPRING = 7, OBJ_SPIKES = 8, OBJ_TWISTED = 0xE, OBJ_ROCK = 5, OBJ_CORK = 0x2A, OBJ_INVISIBLE = 0x28, OBJ_STARPOST = 0x34, OBJ_PLANT = 0x35,
        OBJ_PLATFORM = 0x51 };
 
 // ---- PathSwap (Obj_PathSwap): al cruzar la linea cambia la capa de colisión de Sonic -------------------------------
@@ -628,6 +628,38 @@ static void corkRun(World *w, Obj *o, Game *g)
     o->used = false;
     w->objLoaded[o->layoutIdx] = 0;
     w->objDestroyed[o->layoutIdx] = 1;
+}
+
+// ---- rampa retorcida (Obj_TwistedRamp): lanza a Sonic si pasa corriendo rapido ------------------------------------
+
+static void twistedRun(Obj *o, Game *g)
+{
+    Player *p = &g->sonic;
+    if (p->status & STATUS_INAIR)
+        return;
+    int d0 = playerX(p) + 0x10 - o->x;
+    if (d0 < 0 || d0 >= 0x20)
+        return;
+    int dy = playerY(p) - o->y;
+    if (dy < -0x14 || dy > 0x20 || p->routine != PR_NORMAL)
+        return;
+    if (!(o->flags & 1)) {
+        if (p->xVel < 0x400)
+            return;
+        p->xVel = (int16_t)(p->xVel + 0x400);
+    } else {
+        if (p->xVel > -0x400)
+            return;
+        p->xVel = (int16_t)(p->xVel - 0x400);
+    }
+    p->yVel = -0x700;
+    p->status |= STATUS_INAIR;
+    p->groundVel = 1;
+    p->flipAngle = 1;
+    p->anim = 0;
+    p->flipsRemaining = 0;
+    p->flipSpeed = 4;
+    p->flipType = 5;
 }
 
 static void debrisStep(World *w, const Game *g)
@@ -1227,6 +1259,7 @@ static void objectsRun(World *w, Game *g)
         case OBJ_MONITOR: monitorRun(w, o, g); break;
         case OBJ_INVISIBLE: invisibleRun(w, o, g); break;
         case OBJ_ROCK: rockRun(w, o, g); break;
+        case OBJ_TWISTED: twistedRun(o, g); break;
         case OBJ_CORK: if (o->sub) corkRun(w, o, g); break;
         case OBJ_PLATFORM: platformRun(w, o, g); break;
         case OBJ_COLLAPSE: collapseRun(w, o, g); break;
