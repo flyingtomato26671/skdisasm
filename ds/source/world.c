@@ -59,7 +59,7 @@ static void giveRing(World *w)
 }
 
 // Ids de objeto de AIZ1 ("Object pointers - SK Set 1.asm")
-enum { OBJ_MONITOR = 1, OBJ_PATHSWAP = 2, OBJ_COLLAPSE = 4, OBJ_SPRING = 7, OBJ_SPIKES = 8, OBJ_ROCK = 5, OBJ_INVISIBLE = 0x28, OBJ_STARPOST = 0x34, OBJ_PLANT = 0x35,
+enum { OBJ_MONITOR = 1, OBJ_PATHSWAP = 2, OBJ_COLLAPSE = 4, OBJ_SPRING = 7, OBJ_SPIKES = 8, OBJ_ROCK = 5, OBJ_CORK = 0x2A, OBJ_INVISIBLE = 0x28, OBJ_STARPOST = 0x34, OBJ_PLANT = 0x35,
        OBJ_PLATFORM = 0x51 };
 
 // ---- PathSwap (Obj_PathSwap): al cruzar la linea cambia la capa de colisión de Sonic -------------------------------
@@ -545,6 +545,9 @@ static void rockBreak(World *w, Obj *o, const int16_t (*vel)[2])
         d->yVel = vel[i][1];
         d->frame = (uint8_t)d6;
         d->timer = 0;
+        d->set = SET_ROCK;
+        d->pal = 1;
+        d->spin = true;
         if (++d6 >= 7)
             d6 = 3;
     }
@@ -558,7 +561,6 @@ static void rockRun(World *w, Obj *o, Game *g)
     Player *p = &g->sonic;
     int16_t xv = p->xVel;
     uint8_t anim = p->anim;
-    bool wasStanding = o->standing;
     solidFull(w, o, g, o->widthPx + 0xB, o->heightPx, o->heightPx + 1);
     if (o->sub & 4) { // se rompe de lado: Sonic empujandola rodando a buena velocidad
         if (o->pushing && anim == 2 && (xv >= 0x480 || xv <= -0x480)) {
@@ -579,7 +581,7 @@ static void rockRun(World *w, Obj *o, Game *g)
             p->status &= (uint8_t)~STATUS_PUSH;
             rockBreak(w, o, vel);
         }
-    } else if ((o->sub & 1) && wasStanding && o->standing && p->anim == 2 && anim == 2) {
+    } else if ((o->sub & 1) && o->standing && anim == 2) {
         // se rompe al caer sobre ella rodando: Sonic rebota hacia arriba
         p->status |= STATUS_ROLL | STATUS_INAIR;
         p->status &= (uint8_t)~STATUS_ONOBJ;
@@ -593,13 +595,48 @@ static void rockRun(World *w, Obj *o, Game *g)
     }
 }
 
+// ---- suelo de corcho (Obj_CorkFloor, subtipo != 0): se rompe al caer rodando encima ------------------------------
+
+static const int16_t kCorkVel[12][2] = {{-0x100, -0x200}, {0x100, -0x200}, {-0xE0, -0x1C0}, {0xE0, -0x1C0}, {-0xC0, -0x180}, {0xC0, -0x180},
+                                        {-0xA0, -0x140}, {0xA0, -0x140}, {-0x80, -0x100}, {0x80, -0x100}, {-0x60, -0xC0}, {0x60, -0xC0}};
+
+static void corkRun(World *w, Obj *o, Game *g)
+{
+    Player *p = &g->sonic;
+    uint8_t anim = p->anim;
+    solidFull(w, o, g, o->widthPx + 0xB, o->heightPx, o->heightPx + 1);
+    if (!o->standing || anim != 2)
+        return;
+    p->status |= STATUS_ROLL | STATUS_INAIR;
+    p->status &= (uint8_t)~STATUS_ONOBJ;
+    p->yRadius = 0xE;
+    p->xRadius = 7;
+    p->anim = 2;
+    p->yVel = -0x300;
+    p->ridingObj = 0;
+    o->standing = 0;
+    // BreakObjectToPieces: una pieza por cada trozo del cuadro roto (cuadros 2..13 del set)
+    for (int i = 0, k = 0; i < 12; i++) {
+        while (k < MAX_DEBRIS && w->debris[k].used)
+            k++;
+        if (k >= MAX_DEBRIS)
+            break;
+        Debris *d = &w->debris[k];
+        *d = (Debris){true, (int32_t)((uint32_t)(uint16_t)o->x << 16), (int32_t)((uint32_t)(uint16_t)o->y << 16),
+                      kCorkVel[i][0], kCorkVel[i][1], (uint8_t)(2 + i), 0, SET_CORK, 2, false};
+    }
+    o->used = false;
+    w->objLoaded[o->layoutIdx] = 0;
+    w->objDestroyed[o->layoutIdx] = 1;
+}
+
 static void debrisStep(World *w, const Game *g)
 {
     for (int i = 0; i < MAX_DEBRIS; i++) {
         Debris *d = &w->debris[i];
         if (!d->used)
             continue;
-        if (d->timer-- == 0) {
+        if (d->spin && d->timer-- == 0) {
             d->timer = 2;
             if (++d->frame >= 7)
                 d->frame = 3;
@@ -1136,6 +1173,10 @@ static void objectsLoad(World *w, const Game *g)
             o->widthPx = (uint8_t)(((o->sub & 0xF0) + 0x10) >> 1);
             o->heightPx = (uint8_t)(((o->sub & 0xF) + 1) * 8);
         }
+        if (o->type == OBJ_CORK) {
+            o->widthPx = 0x10;
+            o->heightPx = 0x28;
+        }
         if (o->type == OBJ_ROCK) {
             static const uint8_t kDim[6][2] = {{0x18, 0x27}, {0x18, 0x17}, {0x18, 0xF}, {0xE, 0xF}, {0x10, 0x28}, {0x28, 0x10}};
             int fr = (o->sub >> 4) & 7;
@@ -1186,6 +1227,7 @@ static void objectsRun(World *w, Game *g)
         case OBJ_MONITOR: monitorRun(w, o, g); break;
         case OBJ_INVISIBLE: invisibleRun(w, o, g); break;
         case OBJ_ROCK: rockRun(w, o, g); break;
+        case OBJ_CORK: if (o->sub) corkRun(w, o, g); break;
         case OBJ_PLATFORM: platformRun(w, o, g); break;
         case OBJ_COLLAPSE: collapseRun(w, o, g); break;
         case OBJ_STARPOST: starpostRun(w, o, g); break;
@@ -1299,6 +1341,11 @@ static int objectsDraw(const World *w, int camX, int camY, DrawCmd *out, int max
             c.set = SET_ROCK;
             c.pal = 1;
             break;
+        case OBJ_CORK:
+            c.set = SET_CORK;
+            c.frame = 0;
+            c.pal = 2;
+            break;
         case OBJ_MONITOR: {
             // caja (cuadro 0, o el $B roto) y encima el icono suelto del cuadro actual
             c.set = SET_MONITOR;
@@ -1347,6 +1394,10 @@ int worldDraw(const World *w, int camX, int camY, DrawCmd *out, int max)
         if (!d->used)
             continue;
         uint8_t fr = d->frame, fl = 0;
+        if (d->set == SET_CORK) {
+            out[n++] = (DrawCmd){(int16_t)(d->x >> 16), (int16_t)(d->y >> 16), SET_CORK, fr, 2, 0, 0, 1};
+            continue;
+        }
         if (fr >= 5) { // 5 y 6 son 3 y 4 espejados
             fr = (uint8_t)(fr - 2);
             fl = 1;

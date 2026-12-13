@@ -12,7 +12,7 @@
 #define MAX_RINGS 512
 
 // Que sprite set usa cada comando de dibujo (main.c los carga en este orden)
-enum { SET_RING, SET_SPRING_V, SET_SPRING_H, SET_SPIKES_V, SET_SPIKES_H, SET_PLANT, SET_PLATFORM, SET_STARPOST, SET_COLLAPSE, SET_MONITOR, SET_ROCK,
+enum { SET_RING, SET_SPRING_V, SET_SPRING_H, SET_SPIKES_V, SET_SPIKES_H, SET_PLANT, SET_PLATFORM, SET_STARPOST, SET_COLLAPSE, SET_MONITOR, SET_ROCK, SET_CORK,
        SET_COUNT };
 
 typedef struct {
@@ -57,6 +57,8 @@ typedef struct {
     int32_t x, y;        // 16.16
     int16_t xVel, yVel;
     uint8_t frame, timer; // cuadro 3..6 y cuenta atras de la animacion
+    uint8_t set, pal;     // sprite set y paleta con que se dibuja
+    bool spin;            // anima los cuadros 3..6 (roca) o queda fijo (corcho)
 } Debris;
 
 // Icono que sube al romper un monitor y da su premio al llegar arriba (Obj_MonitorContents)
