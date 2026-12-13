@@ -12,7 +12,7 @@
 #define MAX_RINGS 512
 
 // Que sprite set usa cada comando de dibujo (main.c los carga en este orden)
-enum { SET_RING, SET_SPRING_V, SET_SPRING_H, SET_SPIKES_V, SET_SPIKES_H, SET_PLANT, SET_PLATFORM, SET_STARPOST, SET_COLLAPSE, SET_MONITOR,
+enum { SET_RING, SET_SPRING_V, SET_SPRING_H, SET_SPIKES_V, SET_SPIKES_H, SET_PLANT, SET_PLATFORM, SET_STARPOST, SET_COLLAPSE, SET_MONITOR, SET_ROCK,
        SET_COUNT };
 
 typedef struct {
@@ -49,6 +49,15 @@ typedef struct {
 #define MAX_SPILL 32
 #define MAX_FRAGS 48
 #define MAX_ICONS 4
+#define MAX_DEBRIS 24
+
+// Trozo de roca que cae (loc_1FC24)
+typedef struct {
+    bool used;
+    int32_t x, y;        // 16.16
+    int16_t xVel, yVel;
+    uint8_t frame, timer; // cuadro 3..6 y cuenta atras de la animacion
+} Debris;
 
 // Icono que sube al romper un monitor y da su premio al llegar arriba (Obj_MonitorContents)
 typedef struct {
@@ -110,6 +119,7 @@ typedef struct {
     uint8_t tick;                     // V_int_run_count
     Frag frag[MAX_FRAGS];
     Icon icon[MAX_ICONS];
+    Debris debris[MAX_DEBRIS];
     uint8_t objBroken[1024];          // monitores ya rotos
     uint8_t extraFlags;               // Extra_life_flags: bit 1 = 100 anillos, bit 2 = 200
     uint8_t shield;                   // 0 ninguno, 1 fuego, 2 rayo, 3 burbuja (sin efectos extra todavia)

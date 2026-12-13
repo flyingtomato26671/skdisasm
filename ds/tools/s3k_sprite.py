@@ -57,8 +57,9 @@ CHARACTERS["spring_h"]["keep"] = [3, 4, 5, 14, 15, 16]
 _SPIKES = (_LM + "Map - Spikes.asm", "Map_Spikes_")
 CHARACTERS["spikes_v"] = _static(_LM + "SpikesSprings.nem", _SPIKES, 0x8)   # cuadros 0-3, pinchos verticales
 CHARACTERS["spikes_h"] = _static(_LM + "SpikesSprings.nem", _SPIKES, 0x0)   # cuadros 4-7, pinchos de lado
-CHARACTERS["spikes_v"]["keep"] = [0, 1, 2, 3]
-CHARACTERS["spikes_h"]["keep"] = [4, 5, 6, 7]
+# AIZ1 solo usa los pinchos verticales de los cuadros 0 y 2 (subtipos 0, 1 y $20); el resto no se carga
+CHARACTERS["spikes_v"]["keep"] = [0, 2]
+CHARACTERS["spikes_h"]["keep"] = [4]
 CHARACTERS["ring"] = dict(art=["General/Sprites/Ring/Ring.nem"], maps=("General/Sprites/Ring/Map - Ring.asm", "Map_Ring_"))
 
 _AIZ = "Levels/AIZ/"
@@ -72,6 +73,8 @@ CHARACTERS["starpost"] = _static("General/Sprites/Enemy Misc/EnemyPtsStarpost.ne
 # Monitor: cuadros 0..$B (caja con icono). Los iconos sueltos (primera pieza de los cuadros 1..10) quedan en 12..21
 CHARACTERS["monitor"] = dict(art=["General/Sprites/Monitors/Monitors.nem"],
                              maps=("General/Sprites/Monitors/Map - Monitor.asm", "Map_Monitor_"), first=list(range(1, 11)), keep=[0, 11] + list(range(12, 22)))
+# Roca rompible (Map_AIZRock, acto 1): cuadros 0..2 la roca y 3..4 los trozos (5 y 6 son los mismos espejados)
+CHARACTERS["rock"] = dict(art=[_AIZ + "Nemesis Art/Misc Art 1.nem"], maps=(_AIZMO + "Map - Rock.asm", "Map_AIZRock_"), keep=[0, 1, 2, 3, 4])
 CHARACTERS["collapse"] = dict(level="aiz1", art=[], split=[2],
                               maps=(_AIZMO + "Map - Collapsing Platform.asm", "Map_AIZCollapsingPlatform_"), tile_offset=1, keep=[0] + list(range(4, 28)))
 

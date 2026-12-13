@@ -59,7 +59,7 @@ static void giveRing(World *w)
 }
 
 // Ids de objeto de AIZ1 ("Object pointers - SK Set 1.asm")
-enum { OBJ_MONITOR = 1, OBJ_PATHSWAP = 2, OBJ_COLLAPSE = 4, OBJ_SPRING = 7, OBJ_SPIKES = 8, OBJ_STARPOST = 0x34, OBJ_PLANT = 0x35,
+enum { OBJ_MONITOR = 1, OBJ_PATHSWAP = 2, OBJ_COLLAPSE = 4, OBJ_SPRING = 7, OBJ_SPIKES = 8, OBJ_ROCK = 5, OBJ_INVISIBLE = 0x28, OBJ_STARPOST = 0x34, OBJ_PLANT = 0x35,
        OBJ_PLATFORM = 0x51 };
 
 // ---- PathSwap (Obj_PathSwap): al cruzar la linea cambia la capa de colisión de Sonic -------------------------------
@@ -504,6 +504,114 @@ static void springRun(World *w, Obj *o, Game *g, int kind)
 }
 
 static void hurtPlayer(World *w, Game *g, int srcX);
+
+// ---- bloque invisible (Obj_InvisibleBlock) y roca rompible (Obj_AIZLRZEMZRock) -------------------------------
+
+static void invisibleRun(World *w, Obj *o, Game *g)
+{
+    int d2 = o->heightPx;
+    solidFull2(w, o, g, o->widthPx + 0xB, d2, d2 + 1);
+}
+
+static const int8_t kRockPos[3][8][2] = {
+    {{-8, -0x18}, {0xB, -0x1C}, {-4, -0xC}, {0xC, -4}, {-0xC, 4}, {4, 0xC}, {-0xC, 0x1C}, {0xC, 0x1C}},
+    {{-4, -0xC}, {0xB, -0xC}, {-4, -4}, {-0xC, 0xC}, {0xC, 0xC}},
+    {{-4, -4}, {0xC, -4}, {-0xC, 4}, {0xC, 4}}};
+static const uint8_t kRockCount[3] = {8, 5, 4};
+static const int16_t kRockVelL[8][2] = {{-0x300, -0x300}, {-0x2C0, -0x280}, {-0x2C0, -0x280}, {-0x280, -0x200},
+                                        {-0x280, -0x180}, {-0x240, -0x180}, {-0x240, -0x100}, {-0x200, -0x100}};
+static const int16_t kRockVelR[8][2] = {{0x2C0, -0x280}, {0x300, -0x300}, {0x280, -0x200}, {0x2C0, -0x280},
+                                        {0x240, -0x180}, {0x280, -0x180}, {0x200, -0x100}, {0x240, -0x100}};
+static const int16_t kRockVelUp[3][8][2] = { // off_202E4: salida hacia arriba al romperse desde encima
+    {{-0x300, -0x300}, {-0x2C0, -0x280}, {-0x2C0, -0x280}, {-0x280, -0x200}, {-0x280, -0x180}, {-0x240, -0x180}, {-0x240, -0x100}, {-0x200, -0x100}},
+    {{-0x200, -0x200}, {0x200, -0x200}, {-0x100, -0x1E0}, {-0x1B0, -0x1C0}, {0x1C0, -0x1C0}},
+    {{-0x100, -0x200}, {0x100, -0x1E0}, {-0x1B0, -0x1C0}, {0x1C0, -0x1C0}}};
+
+// sub_2013A: trozos con sus velocidades; la roca desaparece y no vuelve
+static void rockBreak(World *w, Obj *o, const int16_t (*vel)[2])
+{
+    int fr = o->frame > 2 ? 2 : o->frame;
+    int d6 = 3;
+    for (int i = 0, k = 0; i < kRockCount[fr]; i++) {
+        while (k < MAX_DEBRIS && w->debris[k].used)
+            k++;
+        if (k >= MAX_DEBRIS)
+            break;
+        Debris *d = &w->debris[k];
+        d->used = true;
+        d->x = (int32_t)((uint32_t)(uint16_t)(o->x + kRockPos[fr][i][0]) << 16);
+        d->y = (int32_t)((uint32_t)(uint16_t)(o->y + kRockPos[fr][i][1]) << 16);
+        d->xVel = vel[i][0];
+        d->yVel = vel[i][1];
+        d->frame = (uint8_t)d6;
+        d->timer = 0;
+        if (++d6 >= 7)
+            d6 = 3;
+    }
+    o->used = false;
+    w->objLoaded[o->layoutIdx] = 0;
+    w->objDestroyed[o->layoutIdx] = 1;
+}
+
+static void rockRun(World *w, Obj *o, Game *g)
+{
+    Player *p = &g->sonic;
+    int16_t xv = p->xVel;
+    uint8_t anim = p->anim;
+    bool wasStanding = o->standing;
+    solidFull(w, o, g, o->widthPx + 0xB, o->heightPx, o->heightPx + 1);
+    if (o->sub & 4) { // se rompe de lado: Sonic empujandola rodando a buena velocidad
+        if (o->pushing && anim == 2 && (xv >= 0x480 || xv <= -0x480)) {
+            o->pushing = 0;
+            p->status &= (uint8_t)~STATUS_PUSH;
+            if (o->standing) {
+                p->status |= STATUS_INAIR;
+                p->status &= (uint8_t)~STATUS_ONOBJ;
+            }
+            p->xVel = xv;
+            setPlayerX(p, playerX(p) + 4);
+            const int16_t(*vel)[2] = kRockVelL;
+            if (o->x >= playerX(p)) {
+                setPlayerX(p, playerX(p) - 8);
+                vel = kRockVelR;
+            }
+            p->groundVel = p->xVel;
+            p->status &= (uint8_t)~STATUS_PUSH;
+            rockBreak(w, o, vel);
+        }
+    } else if ((o->sub & 1) && wasStanding && o->standing && p->anim == 2 && anim == 2) {
+        // se rompe al caer sobre ella rodando: Sonic rebota hacia arriba
+        p->status |= STATUS_ROLL | STATUS_INAIR;
+        p->status &= (uint8_t)~STATUS_ONOBJ;
+        p->yRadius = 0xE;
+        p->xRadius = 7;
+        p->anim = 2;
+        p->yVel = -0x300;
+        p->ridingObj = 0;
+        o->standing = 0;
+        rockBreak(w, o, kRockVelUp[o->frame > 2 ? 2 : o->frame]);
+    }
+}
+
+static void debrisStep(World *w, const Game *g)
+{
+    for (int i = 0; i < MAX_DEBRIS; i++) {
+        Debris *d = &w->debris[i];
+        if (!d->used)
+            continue;
+        if (d->timer-- == 0) {
+            d->timer = 2;
+            if (++d->frame >= 7)
+                d->frame = 3;
+        }
+        d->x += (int32_t)d->xVel << 8;
+        d->y += (int32_t)d->yVel << 8;
+        d->yVel += 0x18;
+        int y = (int16_t)(d->y >> 16), x = (int16_t)(d->x >> 16);
+        if (y > g->cam.y + 192 + 32 || x < g->cam.x - 64 || x > g->cam.x + 320)
+            d->used = false;
+    }
+}
 
 // ---- monitores (Obj_Monitor) ---------------------------------------------------------------------------------------
 
@@ -1024,6 +1132,17 @@ static void objectsLoad(World *w, const Game *g)
             o->routine = 2;
             o->animFrame = 2;
         }
+        if (o->type == OBJ_INVISIBLE) {
+            o->widthPx = (uint8_t)(((o->sub & 0xF0) + 0x10) >> 1);
+            o->heightPx = (uint8_t)(((o->sub & 0xF) + 1) * 8);
+        }
+        if (o->type == OBJ_ROCK) {
+            static const uint8_t kDim[6][2] = {{0x18, 0x27}, {0x18, 0x17}, {0x18, 0xF}, {0xE, 0xF}, {0x10, 0x28}, {0x28, 0x10}};
+            int fr = (o->sub >> 4) & 7;
+            o->frame = (uint8_t)(fr > 2 ? 2 : fr);
+            o->widthPx = kDim[fr > 5 ? 5 : fr][0];
+            o->heightPx = kDim[fr > 5 ? 5 : fr][1];
+        }
         if (o->type == OBJ_PLATFORM) {
             o->widthPx = 0x20; // byte_254FA: AIZ solo usa esta fila
             o->heightPx = 0x14;
@@ -1065,6 +1184,8 @@ static void objectsRun(World *w, Game *g)
         case OBJ_SPIKES: spikesRun(w, o, g); break;
         case OBJ_SPRING: springRun(w, o, g, o->aux[0] ? SPR_HORIZ : SPR_UP); break;
         case OBJ_MONITOR: monitorRun(w, o, g); break;
+        case OBJ_INVISIBLE: invisibleRun(w, o, g); break;
+        case OBJ_ROCK: rockRun(w, o, g); break;
         case OBJ_PLATFORM: platformRun(w, o, g); break;
         case OBJ_COLLAPSE: collapseRun(w, o, g); break;
         case OBJ_STARPOST: starpostRun(w, o, g); break;
@@ -1089,6 +1210,7 @@ void worldStep(World *w, Game *g)
     fragsStep(w, g);
     ballsStep(w);
     iconsStep(w, g);
+    debrisStep(w, g);
     if (w->shoesTimer && --w->shoesTimer == 0) { // se acabaron las zapatillas
         g->sonic.maxSpeed = 0x600;
         g->sonic.acceleration = 0xC;
@@ -1173,6 +1295,10 @@ static int objectsDraw(const World *w, int camX, int camY, DrawCmd *out, int max
         case OBJ_STARPOST:
             c.set = SET_STARPOST;
             break;
+        case OBJ_ROCK:
+            c.set = SET_ROCK;
+            c.pal = 1;
+            break;
         case OBJ_MONITOR: {
             // caja (cuadro 0, o el $B roto) y encima el icono suelto del cuadro actual
             c.set = SET_MONITOR;
@@ -1216,6 +1342,17 @@ int worldDraw(const World *w, int camX, int camY, DrawCmd *out, int max)
 {
     const Level *lv = w->lv;
     int n = objectsDraw(w, camX, camY, out, max);
+    for (int i = 0; i < MAX_DEBRIS && n < max; i++) {
+        const Debris *d = &w->debris[i];
+        if (!d->used)
+            continue;
+        uint8_t fr = d->frame, fl = 0;
+        if (fr >= 5) { // 5 y 6 son 3 y 4 espejados
+            fr = (uint8_t)(fr - 2);
+            fl = 1;
+        }
+        out[n++] = (DrawCmd){(int16_t)(d->x >> 16), (int16_t)(d->y >> 16), SET_ROCK, fr, 1, fl, 0, 1};
+    }
     for (int i = 0; i < MAX_ICONS && n < max; i++)
         if (w->icon[i].used)
             out[n++] = (DrawCmd){w->icon[i].x, (int16_t)(w->icon[i].y >> 16), SET_MONITOR, (uint8_t)(12 + w->icon[i].kind), 0, 0, 0, 0};
