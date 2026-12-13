@@ -77,9 +77,9 @@ CHARACTERS["monitor"] = dict(art=["General/Sprites/Monitors/Monitors.nem"],
 CHARACTERS["rock"] = dict(art=[_AIZ + "Nemesis Art/Misc Art 1.nem"], maps=(_AIZMO + "Map - Rock.asm", "Map_AIZRock_"), keep=[0, 1, 2, 3, 4])
 # Suelo de corcho (Map_AIZCorkFloor): tiles del nivel; el cuadro 1 se parte en piezas (cuadros 2..13)
 CHARACTERS["cork"] = dict(level="aiz1", art=[], split=[1], maps=(_AIZMO + "Map - Cork Floor.asm", "Map_AIZCorkFloor_"),
-                          tile_offset=1, keep=[0] + list(range(2, 14)))
+                          tile_offset=1, keep=list(range(2, 14)))
 CHARACTERS["collapse"] = dict(level="aiz1", art=[], split=[2],
-                              maps=(_AIZMO + "Map - Collapsing Platform.asm", "Map_AIZCollapsingPlatform_"), tile_offset=1, keep=[0] + list(range(4, 28)))
+                              maps=(_AIZMO + "Map - Collapsing Platform.asm", "Map_AIZCollapsingPlatform_"), tile_offset=1, keep=list(range(4, 28)))
 
 DS_PAD = {8: 8, 16: 16, 24: 32, 32: 32}
 # (ancho, alto) DS -> (forma, tamano)

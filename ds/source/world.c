@@ -1364,9 +1364,10 @@ static int objectsDraw(const World *w, int camX, int camY, DrawCmd *out, int max
         case OBJ_COLLAPSE:
             if (o->routine != 0)
                 continue; // los fragmentos se dibujan aparte
-            c.set = SET_COLLAPSE;
-            c.pal = 2;
-            break;
+            // la plataforma entera se dibuja con las mismas 24 piezas que luego caen (ahorra VRAM de sprites)
+            for (int k = 0; k < COLLAPSE_PIECES && n < max; k++)
+                out[n++] = (DrawCmd){o->x, o->y, SET_COLLAPSE, (uint8_t)(COLLAPSE_FRAG_FRAME + k), 2, (uint8_t)(o->flags & 1), 0, 0};
+            continue;
         case OBJ_STARPOST:
             c.set = SET_STARPOST;
             break;
@@ -1375,10 +1376,9 @@ static int objectsDraw(const World *w, int camX, int camY, DrawCmd *out, int max
             c.pal = 1;
             break;
         case OBJ_CORK:
-            c.set = SET_CORK;
-            c.frame = 0;
-            c.pal = 2;
-            break;
+            for (int k = 0; k < 12 && n < max; k++)
+                out[n++] = (DrawCmd){o->x, o->y, SET_CORK, (uint8_t)(2 + k), 2, 0, 0, 0};
+            continue;
         case OBJ_MONITOR: {
             // caja (cuadro 0, o el $B roto) y encima el icono suelto del cuadro actual
             c.set = SET_MONITOR;

@@ -219,8 +219,8 @@ int main(void)
         n = !game.sonic.visible ? 0 : spriteBuild(&s_sonic, frame, playerX(&game.sonic) - camX, playerY(&game.sonic) - camY, mirror, vflip,
                         SONIC_TILE, hw, MAX_HW_SPRITES);
         // objetos: se dibujan despues de Sonic (indice de OAM mayor = mas atras)
-        DrawCmd cmds[96];
-        int nc = worldDraw(&world, camX, camY, cmds, 96);
+        DrawCmd cmds[160];
+        int nc = worldDraw(&world, camX, camY, cmds, 160);
         for (int i = 0; i < nc; i++) {
             const DrawCmd *c = &cmds[i];
             const SpriteSet *set = &s_sets[c->set];
