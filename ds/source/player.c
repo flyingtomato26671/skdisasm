@@ -1106,6 +1106,48 @@ static void Sonic_MdAir(void) // tambien Sonic_MdJump: son iguales
     SonicKnux_DoLevelCollision();
 }
 
+// Sonic_Water: cambia la fisica al cruzar la superficie y cuenta el aire
+static void Sonic_Water(void)
+{
+    if (!s_g->waterLevel)
+        return;
+    if (s_g->waterLevel < Y_POS) { // bajo el agua
+        if (a0->status & STATUS_UNDERWATER) {
+            if (a0->airTimer == 0) { // un segundo menos de aire; sin aire se ahoga
+                a0->airTimer = 60;
+                if (a0->airLeft && --a0->airLeft == 0) {
+                    playerKill(s_g);
+                    a0->yVel = 0;
+                    a0->xVel = 0;
+                    a0->groundVel = 0;
+                }
+            }
+            a0->airTimer--;
+            return;
+        }
+        a0->status |= STATUS_UNDERWATER;
+        a0->airLeft = 30;
+        a0->airTimer = 60;
+        a0->maxSpeed = 0x300;
+        a0->acceleration = 6;
+        a0->deceleration = 0x40;
+        a0->xVel = (int16_t)(a0->xVel >> 1);
+        a0->yVel = (int16_t)(a0->yVel >> 2);
+        return;
+    }
+    if (!(a0->status & STATUS_UNDERWATER))
+        return;
+    a0->status &= (uint8_t)~STATUS_UNDERWATER;
+    a0->airLeft = 30;
+    a0->maxSpeed = 0x600;
+    a0->acceleration = 0xC;
+    a0->deceleration = 0x80;
+    if (a0->routine != PR_HURT && a0->yVel >= -0x400)
+        a0->yVel = (int16_t)(a0->yVel * 2);
+    if (a0->yVel < -0x1000)
+        a0->yVel = -0x1000;
+}
+
 static void Sonic_MdRoll(void)
 {
     if (!a0->spinDashFlag && Sonic_Jump())
@@ -1440,6 +1482,8 @@ void gameInit(Game *g, const Level *lv)
     memset(g, 0, sizeof(*g));
     g_col.level = lv;
     initPlayer(&g->sonic, lv);
+    g->waterLevel = lv->waterLevel;
+    g->sonic.airLeft = 30;
     Camera *c = &g->cam;
     // Limites originales (Mega Drive) y los de la pantalla de la DS, que muestran el mismo borde derecho e inferior
     int levelW = lv->w[LAYER_FG] * 128;
@@ -1554,6 +1598,8 @@ void gameStep(Game *g, const SpriteSet *spr, uint8_t held)
         // loc_122BE
         MoveSprite2();
         a0->yVel = (int16_t)(a0->yVel + 0x30);
+        if (a0->status & STATUS_UNDERWATER)
+            a0->yVel = (int16_t)(a0->yVel - 0x20);
         if ((int16_t)(g->cam.mdMaxY + 0xE0) < Y_POS) {
             playerKill(g);
         } else {
@@ -1590,6 +1636,7 @@ void gameStep(Game *g, const SpriteSet *spr, uint8_t held)
         return;
     } else {
     // Sonic_Control
+    Sonic_Water();
     switch (a0->status & (STATUS_INAIR | STATUS_ROLL)) {
     case 0: Sonic_MdNormal(); break;
     case STATUS_INAIR: Sonic_MdAir(); break;

@@ -52,6 +52,7 @@ typedef struct {
     int8_t animFrameTimer;
     uint8_t mappingFrame;
     uint8_t renderFlags;         // bit 0 = espejo, bit 1 = volteado vertical
+    uint8_t airLeft, airTimer;   // aire bajo el agua: segundos restantes y cuadros del segundo en curso
     uint16_t moveLock;           // move_lock
     uint8_t spinDashFlag;
     uint16_t spinDashCounter;
@@ -83,6 +84,7 @@ struct Game {
     Player sonic;
     Camera cam;
     uint8_t held, pressed;       // Ctrl_1_held_logical, Ctrl_1_pressed_logical
+    int16_t waterLevel;          // Water_level (0 = sin agua)
     bool died;
     bool restart;                // la muerte termino: hay que reiniciar el nivel
     // Objetos del nivel: se ejecutan despues de Sonic y antes de la camara, como en el bucle del original

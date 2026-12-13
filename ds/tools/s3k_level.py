@@ -45,6 +45,8 @@ LEVELS = {
         # LevelSizes: xstart, xend, ystart, yend de la camara (resoluciones de Mega Drive)
         camera=(0x1308, 0x6000, 0, 0x390),
         palettes=[("General/Sprites/Sonic/Palettes/SonicAndTails.bin", 0x20), ("Levels/AIZ/Palettes/Main.bin", 0x60)],
+        # agua: paleta submarina (4 lineas) y altura (StartingWaterHeights, AIZ1 no la cambia)
+        water=("Levels/AIZ/Palettes/Water.bin", 0x504),
     ),
     # AIZ1 intro (playa en llamas): Primary + Secondary
     "aiz1intro": dict(
@@ -119,7 +121,7 @@ def load_level(disasm, spec):
         p = last + 1
         bgrows.append(bytes(r[i % p] for i in range(BG_WIDE)) if p else bytes(BG_WIDE))
     bgw = BG_WIDE
-    return dict(rings=rings, objects=objects, start=start, camera=spec["camera"], primary=primary, secondary=secondary, tiles=bytes(tiles), blocks=bytes(blocks), chunks=chunks, pal=pal,
+    return dict(rings=rings, objects=objects, water=((read(disasm, spec["water"][0]), spec["water"][1]) if spec.get("water") else None), start=start, camera=spec["camera"], primary=primary, secondary=secondary, tiles=bytes(tiles), blocks=bytes(blocks), chunks=chunks, pal=pal,
                 fg=rows(0, fgw, fgh), bg=bgrows, fgw=fgw, fgh=fgh, bgw=bgw, bgh=bgh)
 
 
@@ -209,6 +211,10 @@ def export_ds(lv, out_dir, name):
     w = lambda ext, data: open(os.path.join(out_dir, name + ext), "wb").write(data)
     pal = struct.unpack(">%dH" % (len(lv["pal"]) // 2), lv["pal"])
     w(".pal", struct.pack("<%dH" % len(pal), *(md_color_to_ds(c) for c in pal)))
+    if lv.get("water"):
+        wpal, wlevel = lv["water"]
+        wc = struct.unpack(">64H", wpal[:128].ljust(128, b"\0"))
+        w(".wat", struct.pack("<H", wlevel) + struct.pack("<64H", *(md_color_to_ds(c) for c in wc)))
     # los nibbles de cada byte van al reves en la DS
     tiles, blk, remap = remap_tiles(lv)
     last = max(t for t in range(0x400) if any(tiles[t * 32:t * 32 + 32])) + 1

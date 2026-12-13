@@ -43,7 +43,9 @@ typedef struct {
     size_t numBlocks;
     uint8_t *tiles;          // tiles 4bpp en formato DS
     size_t tilesSize;
-    uint16_t palette[64];    // BGR555
+    int16_t waterLevel;      // altura del agua (0 = el nivel no tiene)
+    uint16_t waterPalette[64] __attribute__((aligned(4))); // paleta bajo el agua (BGR555)
+    uint16_t palette[64] __attribute__((aligned(4)));    // BGR555
     uint16_t startX, startY; // posicion inicial de Sonic
     uint16_t camMinX, camMaxX, camMinY, camMaxY; // LevelSizes (en la Mega Drive)
     uint8_t numAnim;

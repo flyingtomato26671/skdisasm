@@ -106,6 +106,12 @@ bool levelLoad(Level *lv, const char *dir, const char *name, char *err, size_t e
 
     // tiles animados (opcional)
     size_t an = 0;
+    uint16_t *wat = readFileOpt(dir, name, "wat", &an);
+    if (wat && an >= 2 + sizeof(lv->waterPalette)) {
+        lv->waterLevel = (int16_t)wat[0];
+        memcpy(lv->waterPalette, wat + 1, sizeof(lv->waterPalette));
+    }
+    free(wat);
     uint8_t *ani = readFileOpt(dir, name, "ani", &an);
     if (ani) {
         lv->animData = ani;

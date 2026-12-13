@@ -35,10 +35,27 @@ static const char *const kSetNames[SET_COUNT] = {"ring", "spring_v", "spring_h",
 #define OBJ_TILES 64 // primer tile de VRAM para objetos (0..63 son de Sonic)
 static volatile uint16_t s_hofs[DEFORM_LINES]; // scroll X del fondo por linea, lo lee la interrupcion de HBlank
 
+// Agua: a partir de la linea s_waterLine se cambian las paletas (BG y sprites) a las de debajo del agua
+static volatile int s_waterLine = 9999;
+static const uint16_t *s_waterPal; // 64 colores, NULL = el nivel no tiene agua
+
+static void setPalettes(const uint16_t *pal, uint16_t bg0)
+{
+    volatile uint32_t *bg = (volatile uint32_t *)BG_PALETTE, *sp = (volatile uint32_t *)SPRITE_PALETTE;
+    const uint32_t *src = (const uint32_t *)pal;
+    for (int i = 0; i < 32; i++) {
+        bg[i] = src[i];
+        sp[i] = src[i];
+    }
+    BG_PALETTE[0] = bg0;
+}
+
 // Antes de dibujar la linea v+1 se pone su scroll; en las lineas de VBlank queda listo el de la linea 0
 static void hblankHandler(void)
 {
     int next = REG_VCOUNT + 1;
+    if (next == s_waterLine)
+        setPalettes(s_waterPal, s_waterPal[2 * 16]);
     REG_BG2HOFS = s_hofs[(next >= DEFORM_LINES) ? 0 : next];
 }
 
@@ -120,6 +137,7 @@ int main(void)
             }
         }
     }
+    s_waterPal = s_level.waterLevel ? s_level.waterPalette : NULL;
     irqSet(IRQ_HBLANK, hblankHandler);
     irqEnable(IRQ_HBLANK);
     Game game;
@@ -254,7 +272,8 @@ int main(void)
             timeFrames++;
         unsigned secs = timeFrames / 60;
         printf("\x1b[9;0HVIDAS %d  ANILLOS %3d  TIEMPO %u:%02u  ", world.lives, world.ringCount, secs / 60, secs % 60);
-        printf("\x1b[10;0HZAPATILLAS %3u  INVENC. %3u  ESCUDO %d  ", world.shoesTimer / 60, world.invTimer / 60, world.shield);
+        printf("\x1b[10;0HZAPATILLAS %3u  INVENC. %3u  ESCUDO %d  AIRE %2d ", world.shoesTimer / 60, world.invTimer / 60, world.shield,
+               (game.sonic.status & STATUS_UNDERWATER) ? game.sonic.airLeft : 30);
         printf("\x1b[7;0Hticks %lu max %lu  anillos %3d  ", (unsigned long)tk, (unsigned long)tkMax, world.ringCount);
         printf("\x1b[9;0HCruceta: mover  A: saltar\n");
         printf("abajo+A: spindash  B: tambien salta\n");
@@ -281,6 +300,14 @@ int main(void)
         dmaCopy(s_mapBG, BG_MAP_RAM(MAP_BG), sizeof(s_mapBG));
         REG_BG1HOFS = camX & 511;
         REG_BG1VOFS = camY & 511;
+        if (s_waterPal) { // el agua empieza en la linea (nivel del agua - camara); antes o despues, toda la pantalla igual
+            int line = s_level.waterLevel - camY;
+            s_waterLine = (line > 0 && line < 192) ? line : 9999;
+            if (line <= 0)
+                setPalettes(s_waterPal, s_waterPal[2 * 16]);
+            else
+                setPalettes(s_level.palette, s_level.palette[2 * 16]);
+        }
         memcpy((void *)s_hofs, hofsNew, sizeof(hofsNew));
         REG_BG2HOFS = hofsNew[0];
         REG_BG2VOFS = bgY & 511;
